@@ -1,6 +1,6 @@
 // Offline cache for JSI Manager. Bump VERSION on every release.
-const VERSION = "jsi-v1.1.0";
-const FILES = ["./", "index.html", "styles.css", "app.js", "pdf.js", "gmail.js", "manifest.webmanifest",
+const VERSION = "jsi-v1.2.0";
+const FILES = ["./", "index.html", "styles.css", "app.js", "pdf.js", "gmail.js", "prices.js", "vendor/xlsx.full.min.js", "manifest.webmanifest",
   "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js",
   "fonts/Tajawal-Regular.ttf", "fonts/Tajawal-Bold.ttf", "fonts/Amiri-Regular.ttf", "fonts/Amiri-Bold.ttf",
   "img/logo.png", "img/logo-pdf.jpg", "img/icon-192.png", "img/icon-512.png", "img/apple-touch-icon.png"];

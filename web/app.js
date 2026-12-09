@@ -28,7 +28,7 @@
     address: "Office 53-103, Dubai Investment Park 2, Dubai, U.A.E.", pobox: "P.O. Box 12345, Dubai",
     phone: "+971 50 869 7066", email: "info@jsi-com.net", web: "www.jsidesignfit.com", license_no: "1425181", trn: "",
     bank_name: "", bank_account_name: "JSI DECORATION DESIGN & FIT-OUT EST.", bank_account_no: "", bank_iban: "", bank_swift: "",
-    mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "",
+    mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "", suggest_markup: "15",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     vat_rate: "5", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.",
@@ -285,7 +285,8 @@
     let c = DB.companies.find((x) => (x.email || "").toLowerCase() === m.from.email);
     if (!c) {
       const dom = m.from.email.split("@")[1] || "";
-      const guess = m.from.name || dom.split(".")[0];
+      const free = /^(gmail|yahoo|hotmail|outlook|live|icloud|msn)\./i.test(dom);
+      const guess = free ? (m.from.name || dom.split(".")[0]) : dom.split(".")[0].replace(/[-_]/g, " ");
       c = { id: newId(), name: guess.replace(/\b\w/g, (x) => x.toUpperCase()), name_ar: "", kind: "Client", contact_person: m.from.name, phone: "", email: m.from.email, address: "", trn: "", notes: "" };
       DB.companies.push(c); save();
     }
@@ -303,9 +304,13 @@
       due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
       company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
       status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
-      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: [],
+      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractItems(m.body),
       mail: { id: m.id, threadId: m.threadId, messageId: m.messageId, references: m.references, from: m.from.email, subject: m.subject } };
-    DB.documents.push(d); save(); toast(`تم إنشاء ${TYPE_AR[type]}، ضيف البنود`); go("#/edit/" + d.id);
+    let priced = 0;
+    if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
+    DB.documents.push(d); save();
+    toast(d.items.length ? `لقيت ${d.items.length} بند في الإيميل${priced ? ` وسعّرت ${priced} منهم من القائمة` : ""} – راجعهم` : `تم إنشاء ${TYPE_AR[type]}، ضيف البنود`);
+    go("#/edit/" + d.id);
   };
   window.replyModal = (id) => {
     const m = MSG[id], st = DB.settings;
@@ -374,6 +379,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div class="card stat"><small>🏢 الشركات المسجلة</small><b>${DB.companies.length}</b></div>
         <div class="card stat"><small>💰 إجمالي المستحقات</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
       <div class="grid2-lg">${s}${c}</div>
+      <div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 قائمة الأسعار المرجعية</span><b>${P().count() ? P().count() + " صنف" : "ارفع ملف الإكسيل ‹"}</b></div>
       <div class="row"><h3 class="grow">آخر المستندات</h3><button class="btn gold" onclick="newDocModal()">＋ مستند جديد</button></div>
       <div class="list">${recent.map((d) => docCard(d, true)).join("") || `<div class="card empty">لسه مفيش مستندات. ابدأ بتسجيل شركة، وبعدين اعمل أول عرض سعر.</div>`}</div></div>`;
   }
@@ -484,7 +490,7 @@ Tel: ${esc(st.phone)}</textarea></label>
           ${f("project", "المشروع")}${f("reference", "المرجع (LPO / رقم عرض)")}</div>
         ${f("subject", "الموضوع")}
         <label>الحالة<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
-      <div class="row"><h3 class="grow">البنود</h3><button class="btn gold" onclick="addItem()">＋ إضافة بند</button></div>
+      <div class="row"><h3 class="grow">البنود</h3><button class="btn ghost" onclick="suggestAll()">💡 تسعير من القائمة</button><button class="btn gold" onclick="addItem()">＋ إضافة بند</button></div>
       <div id="items"></div>
       ${money_}
       <h3>ملاحظات وشروط</h3><div class="card">
@@ -517,16 +523,24 @@ Tel: ${esc(st.phone)}</textarea></label>
         <label class="sm">الوحدة<input list="units" dir="ltr" data-i="${i}" data-f="unit" value="${esc(it.unit)}"></label>
         ${n("qty", "الكمية")}
         ${t === "estimation" ? n("material", a) + n("labour", b) : t !== "inquiry" ? n("rate", "سعر الوحدة") : ""}
-        <div class="item-amt"><b id="amt${i}">${amt}</b><button class="btn danger-ghost sq" onclick="delItem(${i})">🗑️</button></div></div>`;
+        <div class="item-amt"><b id="amt${i}">${amt}</b><span class="row nomb"><button class="btn ghost sq" title="أسعار مقترحة" onclick="suggestModal(${i})">💡</button><button class="btn danger-ghost sq" onclick="delItem(${i})">🗑️</button></span></div>
+        <div class="hint" id="hint${i}">${hintHtml(it)}</div></div>`;
     }).join("") || `<div class="card empty">لا توجد بنود بعد – اضغط «إضافة بند»</div>`;
     box.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("input", () => {
       const it = draft.items[+el.dataset.i], k = el.dataset.f;
       it[k] = ["description", "unit"].includes(k) ? el.value : num(el.value);
+      if (k === "description") { delete it.ref; clearTimeout(window.__ht); window.__ht = setTimeout(() => { const h = $("#hint" + el.dataset.i); if (h) h.innerHTML = hintHtml(it); }, 350); }
       const amtEl = $("#amt" + el.dataset.i);
       if (amtEl) amtEl.textContent = t === "estimation" ? money(it.qty * ((+it.material || 0) + (+it.labour || 0))) : t !== "inquiry" ? money(it.qty * it.rate) : "";
       renderTotals();
     }));
     renderTotals();
+  }
+  function hintHtml(it) {
+    if (it.ref) return `📒 مرجع: ${ltr(money(it.ref.p) + " AED")} من ${esc(it.ref.s)}${it.ref.lpo ? " (LPO " + esc(it.ref.lpo) + ")" : ""}`;
+    if (!P() || !P().count() || !(it.description || "").trim()) return "";
+    const r = P().suggest(it.description, 1)[0];
+    return r && r.score >= 0.3 ? `💡 أقرب صنف: ${esc(r.e.d.slice(0, 60))} – ${ltr(money(r.e.p) + " AED/" + r.e.u)}` : "";
   }
   function renderTotals() {
     const box = $("#totals"); if (!box) return;
@@ -613,6 +627,67 @@ Tel: ${esc(st.phone)}</textarea></label>
     confirmBox("حذف الشركة؟", () => { DB.companies = DB.companies.filter((c) => c.id !== id); save(); toast("تم الحذف"); history.back(); });
   };
 
+  // ---------------- price list (reference prices from LPOs)
+  const P = () => window.JSIPrices;
+  function priceLine(e) {
+    return `${ltr(money(e.p) + " AED / " + (e.u || "-"))}${e.lo !== e.hi ? ` <small>(${ltr(money(e.lo) + " – " + money(e.hi))})</small>` : ""}`;
+  }
+  function sellPrice(cost) { return Math.round(cost * (1 + num(DB.settings.suggest_markup) / 100) * 100) / 100; }
+  function applySuggestion(it, e, type) {
+    if (!it.unit || it.unit === "Nos") it.unit = normUnit(e.u) || it.unit;
+    if (type === "estimation") it.material = e.p;
+    else if (type !== "inquiry") it.rate = sellPrice(e.p);
+    it.ref = { p: e.p, s: e.lastSup || (e.s || [])[0] || "", lpo: e.lpo, date: e.date };
+  }
+  function normUnit(u) {
+    const m = { NOS: "Nos", NO: "Nos", PCS: "Pcs", M2: "m²", SQM: "m²", M3: "m³", LM: "Lm", M: "m", TON: "Ton", BAG: "Bag", ROLL: "Roll", SET: "Set", LS: "LS",
+      KG: "kg", LTR: "Ltr", TRIP: "Trip", DAY: "Day", MONTH: "Month", HR: "Hr", BOX: "Box", CTN: "Box", PKT: "Box", LOT: "Lot", PALLET: "Pallet", LOAD: "Load" };
+    return m[String(u || "").toUpperCase()] || u;
+  }
+  const priceSearch = { q: "" };
+  function pricesScreen() {
+    const info = P().info();
+    if (!info) return banner("قائمة الأسعار", "مرجع أسعار الشراء من أوامر الشراء LPO") + `<div class="pad narrow"><div class="card empty">📒<br>لسه مفيش قائمة أسعار<br>
+      <small>ارفع ملف الإكسيل (LPO Items & Prices) وهو هيفضل على الجهاز ده بس، مش بيترفع على النت.</small><br>
+      <label class="btn gold">📥 استيراد ملف Excel<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
+    const q = priceSearch.q.trim();
+    const list = q ? P().suggest(q, 40).map((x) => x.e) : info.entries.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 60);
+    return banner("قائمة الأسعار", `${info.entries.length} صنف • ${info.file}`) + `<div class="pad">
+      <div class="row"><input class="search grow" placeholder="🔍 دور على صنف (مثال: upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
+        <label class="btn ghost">📥 تحديث الملف<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
+      <small class="muted">${q ? "أقرب النتائج" : "آخر الأسعار"} • الأسعار دي أسعار شراء (تكلفة). سعر البيع المقترح = التكلفة + ${esc(DB.settings.suggest_markup)}%</small>
+      <div class="list grid-docs">${list.map((e) => `<div class="card price"><b>${esc(e.d)}</b>
+        <div class="kv"><span>آخر سعر</span><b>${priceLine(e)}</b></div>
+        <small class="muted">${esc(e.lastSup || (e.s || []).join("، "))}${e.lpo ? " • LPO " + esc(e.lpo) : ""}${e.date ? " • " + ltr(e.date) : ""}${e.n > 1 ? ` • ${e.n} مرات` : ""}</small></div>`).join("") || '<div class="card empty">مفيش نتائج</div>'}</div></div>`;
+  }
+  window.searchPrices = (v) => { priceSearch.q = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
+  window.importPrices = async (file) => {
+    if (!file) return;
+    toast("جاري قراءة الملف…");
+    try { const d = await P().importExcel(file); toast(`تم استيراد ${d.entries.length} صنف ✓`); render(); }
+    catch (e) { console.error(e); toast("تعذر قراءة الملف: " + e.message, true); }
+  };
+  window.clearPrices = () => confirmBox("مسح قائمة الأسعار من الجهاز ده؟", () => { P().clear(); toast("تم المسح"); render(); });
+  window.suggestModal = (i) => {
+    const it = draft.items[i];
+    const res = P().suggest(it.description, 8);
+    if (!P().count()) return toast("ارفع قائمة الأسعار الأول من «قائمة الأسعار»", true);
+    modal(`<h3>💡 أسعار مقترحة</h3><small class="muted">${esc(it.description)}</small>
+      <div class="list">${res.map((x, k) => `<div class="card price pick-s" onclick="useSuggestion(${i},${k})"><b>${esc(x.e.d)}</b>
+        <div class="kv"><span>تكلفة</span><b>${priceLine(x.e)}</b></div>
+        <div class="kv"><span>${draft.doc_type === "estimation" ? "هيتحط في خانة التكلفة" : draft.doc_type === "inquiry" ? "للعلم فقط" : "سعر البيع المقترح"}</span><b>${draft.doc_type === "estimation" || draft.doc_type === "inquiry" ? money(x.e.p) : money(sellPrice(x.e.p))}</b></div>
+        <small class="muted">${esc(x.e.lastSup || "")}${x.e.lpo ? " • LPO " + esc(x.e.lpo) : ""}${x.e.date ? " • " + ltr(x.e.date) : ""} • تطابق ${Math.round(x.score * 100)}%</small></div>`).join("") || '<div class="card empty">مفيش صنف مشابه في القائمة</div>'}</div>
+      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+    window.__sugg = res;
+  };
+  window.useSuggestion = (i, k) => { applySuggestion(draft.items[i], window.__sugg[k].e, draft.doc_type); closeModal(); renderItems(); toast("تم تطبيق السعر"); };
+  window.suggestAll = () => {
+    if (!P().count()) return toast("ارفع قائمة الأسعار الأول", true);
+    let n = 0;
+    draft.items.forEach((it) => { if (!it.description) return; const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); n++; } });
+    renderItems(); toast(n ? `تم تسعير ${n} بند من القائمة – راجعهم` : "ملقتش أسعار قريبة كفاية");
+  };
+
   // ---------------- settings
   function settingsScreen() {
     const s = DB.settings;
@@ -621,6 +696,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         ["license_no", "رقم الرخصة"], ["trn", "الرقم الضريبي TRN"], ["address", "العنوان"], ["pobox", "صندوق البريد"], ["phone", "الهاتف"], ["email", "الإيميل"], ["web", "الموقع"]]],
       ["بيانات البنك (تظهر في الفاتورة)", [["bank_name", "اسم البنك"], ["bank_account_name", "اسم الحساب"], ["bank_account_no", "رقم الحساب"], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
       ["الإيميل", [["mail_from", "إيميل الإرسال"], ["mail_cc", "نسخة CC دايمة (اختياري)"], ["google_client_id", "Google Client ID (لربط Gmail)"]]],
+      ["قائمة الأسعار", [["suggest_markup", "نسبة الربح على سعر الشراء عند الاقتراح %"]]],
       ["التوقيع والضريبة", [["signatory", "اسم المفوض بالتوقيع"], ["signatory_title", "المسمى الوظيفي"], ["vat_rate", "نسبة الضريبة الافتراضية %"]]],
     ];
     const terms = [["terms_supply_quotation", "شروط عرض سعر التوريد"], ["terms_contracting_quotation", "شروط عرض سعر المقاولات"], ["terms_invoice", "شروط الفاتورة"], ["terms_inquiry", "تعليمات الاستفسار للمورد"]];
@@ -634,6 +710,8 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="letterheadPdf()">📄 ورقة هيدلتر فاضية (PDF)</button>
         <button class="btn ghost" onclick="exportBackup()">💾 نسخة احتياطية (حفظ ملف)</button>
         <label class="btn ghost">📥 استرجاع نسخة احتياطية<input type="file" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></label>
+        <button class="btn ghost" onclick="go('#/prices')">📒 قائمة الأسعار (${P().count()} صنف)</button>
+        ${P().count() ? '<button class="btn danger-ghost" onclick="clearPrices()">🗑️ مسح قائمة الأسعار</button>' : ""}
         <button class="btn ghost" onclick="loadDemo()">🧪 تحميل بيانات تجريبية</button></div>
       <p class="muted center">JSI Manager v1.0 – البيانات محفوظة على الجهاز ده بس. اعمل نسخة احتياطية كل فترة.</p></div>`;
   }
@@ -694,6 +772,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       case "company": html = companyScreen(parts[1]); sub = true; title = parts[1] === "new" ? "شركة جديدة" : "تعديل شركة"; break;
       case "settings": html = settingsScreen(); break;
       case "inbox": html = inboxScreen(); break;
+      case "prices": html = pricesScreen(); break;
       case "mail": html = mailScreen(parts[1]); sub = true; title = "رسالة"; break;
       default: html = dashboard();
     }
