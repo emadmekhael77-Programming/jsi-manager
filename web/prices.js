@@ -91,19 +91,46 @@
     lm: "Lm", rm: "Lm", m: "m", mtr: "m", mtrs: "m", meter: "m", meters: "m", ton: "Ton", tons: "Ton", mt: "Ton", kg: "kg", roll: "Roll", rolls: "Roll", set: "Set", sets: "Set",
     ltr: "Ltr", ltrs: "Ltr", litre: "Ltr", litres: "Ltr", trip: "Trip", trips: "Trip", load: "Load", loads: "Load", pallet: "Pallet", pallets: "Pallet", box: "Box", boxes: "Box",
     ctn: "Box", lot: "Lot", lots: "Lot", ls: "LS", day: "Day", days: "Day", month: "Month", months: "Month", hr: "Hr", hrs: "Hr", hour: "Hr", hours: "Hr" };
-  function extractItems(text) {
-    const items = [];
+  // Item lines from an inquiry email. Handles "- 50 Nos Hollow block", "1. Hollow block - 50 nos",
+  // "Hollow block ... Qty: 50 Nos" on one line, and a description line followed by a "Qty 100 Nos." line.
+  // The subject's product word (e.g. "Enquiry for Boulders - ...") is added in front of lines that are only sizes.
+  function productFromSubject(subject) {
+    const m = String(subject || "").replace(/^\s*(re|fw|fwd)\s*:\s*/gi, "")
+      .match(/(?:enquiry|inquiry|rfq|quotation|quote|request(?: for quotation)?|requirement|price)\s*(?:for|of|:|-)?\s*(.+?)(?:\s+[-–|:]\s+|$)/i);
+    const p = m ? m[1].replace(/\b(supply|the|of|for|request|quotation|quote)\b/gi, "").replace(/\s+/g, " ").trim() : "";
+    return p.length >= 3 && p.length <= 40 ? p : "";
+  }
+  function extractItems(text, subject) {
+    const items = [], product = productFromSubject(subject);
+    const BUL = "(?:[-•*▪●]|\\d{1,3}[.)-]|[A-Za-z][.)]|[A-Za-z]\\s*[-–:])";
     const reA = new RegExp(`^\\s*(?:[-•*▪●]|\\d{1,3}[.)-])?\\s*([\\d,]+(?:\\.\\d+)?)\\s*${UNIT_RE}?\\.?\\s*(?:x|of|-|–|:)?\\s+(.{3,})$`, "i");
     const reB = new RegExp(`^\\s*(?:[-•*▪●]|\\d{1,3}[.)-])\\s*(.{3,}?)\\s*[-–:,(]\\s*(?:qty\\.?\\s*:?\\s*)?([\\d,]+(?:\\.\\d+)?)\\s*${UNIT_RE}?\\.?\\)?\\s*$`, "i");
-    for (const raw of String(text || "").split(/\r?\n/)) {
-      const line = raw.trim(); if (!line || line.length > 220 || /^(dear|regards|best|thanks|thank|hi|hello|tel|mob|email|from|sent|to|subject)\b/i.test(line)) continue;
-      let m = line.match(reB), qty, unit, desc;
-      if (m) { desc = m[1]; qty = m[2]; unit = m[3]; }
-      else if ((m = line.match(reA)) && /^\s*(?:[-•*▪●]|\d{1,3}[.)-])/.test(raw)) { qty = m[1]; unit = m[2]; desc = m[3]; }
-      else continue;
+    const reQtyOnly = new RegExp(`^\\s*(?:qty|qnty|quantity|q'ty)\\.?\\s*[:=\\-]?\\s*([\\d,]+(?:\\.\\d+)?)\\s*${UNIT_RE}?\\.?\\s*$`, "i");
+    const reQtyInline = new RegExp(`^(.{3,}?)[\\s,;(\\-–]+(?:qty|qnty|quantity|q'ty)\\.?\\s*[:=\\-]?\\s*([\\d,]+(?:\\.\\d+)?)\\s*${UNIT_RE}?\\.?\\)?\\s*$`, "i");
+    const skip = /^(dear|regards|best|thanks|thank|kindly|please|hi|hello|tel|t\.|m\.|e\.|w\.|mob|mobile|phone|email|from|sent|to|cc|subject|p\.?o\.? box|office|_{3,}|-{3,})\b/i;
+    const clean = (d) => {
+      d = d.replace(/^\s*(?:[-•*▪●]|\d{1,3}[.)-]|[A-Za-z][.)]|[A-Za-z]\s*[-–:])\s*/, (lbl) => { const L = lbl.trim().replace(/[^A-Za-z0-9]/g, ""); return L && L.length === 1 && /[A-Za-z]/.test(L) ? `(${L.toUpperCase()}) ` : ""; })
+        .replace(/\s*(?:[-–]\s*)?(\d[\d,.]*)\s*[-–]\s*(\d[\d,.]*)/g, " $1-$2").replace(/\s+/g, " ").replace(/\s*color\s*:/i, ", Color:").trim();
+      let label = ""; const lm = d.match(/^\((\w)\)\s*/); if (lm) { label = ` (Item ${lm[1]})`; d = d.slice(lm[0].length); }
+      if (product && /^[\d(]/.test(d) && !d.toLowerCase().includes(product.toLowerCase().replace(/s$/, ""))) d = `${product} ${d}`;
+      return (d + label).trim();
+    };
+    const push = (desc, qty, unit) => {
       qty = parseFloat(String(qty).replace(/,/g, ""));
-      if (!qty || !desc || /^\d+$/.test(desc.trim())) continue;
-      items.push({ description: desc.replace(/\s+/g, " ").trim(), unit: UNIT_MAP[String(unit || "").toLowerCase()] || "Nos", qty });
+      if (!qty || !desc || /^\d+$/.test(desc.trim())) return;
+      items.push({ description: clean(desc), unit: UNIT_MAP[String(unit || "").toLowerCase()] || "Nos", qty });
+    };
+    let pending = "";
+    for (const raw of String(text || "").split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line.length > 220 || skip.test(line)) { pending = ""; continue; }
+      let m;
+      if ((m = line.match(reQtyOnly))) { if (pending) push(pending, m[1], m[2]); pending = ""; continue; }
+      if ((m = line.match(reQtyInline))) { push(m[1], m[2], m[3]); pending = ""; continue; }
+      if ((m = line.match(reB))) { push(m[1], m[2], m[3]); pending = ""; continue; }
+      if ((m = line.match(reA)) && /^\s*(?:[-•*▪●]|\d{1,3}[.)-])/.test(raw)) { push(m[3], m[1], m[2]); pending = ""; continue; }
+      pending = line.length >= 3 && /[A-Za-z0-9]/.test(line) ? line : "";
     }
     return items;
   }

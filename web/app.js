@@ -411,7 +411,7 @@
       due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
       company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
       status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
-      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractItems(m.body),
+      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractItems(m.body, m.subject),
       mail: { id: m.id, threadId: m.threadId, messageId: m.messageId, references: m.references, from: m.from.email, subject: m.subject } };
     let priced = 0;
     if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
