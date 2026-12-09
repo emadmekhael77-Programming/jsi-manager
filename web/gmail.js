@@ -73,12 +73,13 @@
     return m ? { name: m[1].trim(), email: m[2].trim().toLowerCase() } : { name: "", email: v.trim().toLowerCase() };
   }
 
+  function decodeEntities(t) { const ta = document.createElement("textarea"); ta.innerHTML = t; return ta.value; }
   async function listInbox(clientId, query, max) {
     const r = await api(clientId, `/messages?maxResults=${max || 25}&q=${encodeURIComponent(query || "in:inbox")}`);
     const ids = (r.messages || []).map((m) => m.id);
     const out = await Promise.all(ids.map((id) => api(clientId, `/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)));
     return out.map((m) => ({ id: m.id, threadId: m.threadId, from: parseFrom(hdr(m, "From")), fromRaw: hdr(m, "From"), subject: hdr(m, "Subject"),
-      date: new Date(+m.internalDate), snippet: m.snippet, unread: (m.labelIds || []).includes("UNREAD") }));
+      date: new Date(+m.internalDate), snippet: decodeEntities(m.snippet || ""), unread: (m.labelIds || []).includes("UNREAD") }));
   }
   async function getMessage(clientId, id) {
     const m = await api(clientId, `/messages/${id}?format=full`);

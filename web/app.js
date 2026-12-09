@@ -326,7 +326,7 @@
         <p>To read emails and reply with attachments, the app needs a Google Client ID once. Add it in Settings.</p>
         <button class="btn navy" onclick="go('#/settings')">⚙️ Open Settings</button></div></div>`;
     }
-    const filters = [["in:inbox", "Inbox"], ["in:inbox is:unread", "Unread"], ["in:inbox has:attachment", "Attachments"], ["in:sent", "Sent"]];
+    const filters = [["in:inbox", "Companies"], ["in:inbox is:unread", "Unread"], ["in:inbox has:attachment", "Attachments"], ["in:sent", "Sent"]];
     let body;
     if (MAIL.loading) body = `<div class="card empty">⏳ Loading…</div>`;
     else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">Try again</button></div>`;
@@ -342,13 +342,24 @@
       <div class="tabs4">${filters.map(([q, l]) => `<button class="tab ${q === MAIL.query ? "on" : ""}" onclick="setMailQuery('${q}')">${l}</button>`).join("")}</div>
       <div class="row"><input class="search grow" id="mailq" placeholder="🔍 Search emails (e.g. inquiry or quotation)" onkeydown="if(event.key==='Enter')searchMail(this.value)">
         <button class="btn gold" onclick="loadInbox()">🔄 Refresh</button></div>
+      <label class="check"><input type="checkbox" ${MAIL.showAll ? "" : "checked"} onchange="toggleAllMail()"> Show only emails from companies (hide Google, Squarespace, no-reply and newsletters)</label>
       <div class="list grid-docs">${body}</div></div>`;
   }
+  // Hide service / system mail (Google, Squarespace, no-reply, newsletters) so only real company emails show.
+  const NOISE_Q = " -category:promotions -category:social -category:updates -category:forums -from:(google.com OR googlemail.com OR accounts.google.com OR squarespace.com OR squarespace.info OR noreply OR no-reply OR donotreply OR do-not-reply OR mailer-daemon OR postmaster OR notifications OR notification OR newsletter OR microsoft.com OR linkedin.com OR facebookmail.com OR github.com)";
+  const NOISE_RE = /(^|[.@-])(no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?|newsletter|bounce)[@.-]|@(.+\.)?(google\.com|googlemail\.com|squarespace\.(com|info)|microsoft\.com|linkedin\.com|facebookmail\.com|github\.com)$/i;
+  const NOISE_NAME = /google workspace|google notifications|squarespace|google cloud|google payments/i;
+  const isNoise = (m) => NOISE_RE.test(m.from.email || "") || NOISE_NAME.test(m.from.name || "");
   window.setMailQuery = (q) => { MAIL.query = q; loadInbox(); };
+  window.toggleAllMail = () => { MAIL.showAll = !MAIL.showAll; loadInbox(); };
   window.searchMail = (v) => { MAIL.query = v.trim() ? v.trim() : "in:inbox"; loadInbox(); };
   window.loadInbox = async () => {
     MAIL.loading = true; MAIL.error = ""; render();
-    try { MAIL.list = await window.JSIGmail.listInbox(DB.settings.google_client_id, MAIL.query, 30); }
+    try {
+      const clean = !MAIL.showAll && !/in:sent/.test(MAIL.query);
+      const list = await window.JSIGmail.listInbox(DB.settings.google_client_id, MAIL.query + (clean ? NOISE_Q : ""), 40);
+      MAIL.list = clean ? list.filter((m) => !isNoise(m)) : list;
+    }
     catch (e) { MAIL.error = e.message; }
     MAIL.loading = false; if (location.hash.startsWith("#/inbox")) render();
   };
