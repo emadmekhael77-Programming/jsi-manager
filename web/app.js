@@ -411,7 +411,7 @@
       due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
       company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
       status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
-      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractItems(m.body, m.subject),
+      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractFromMail(m),
       mail: { id: m.id, threadId: m.threadId, messageId: m.messageId, references: m.references, from: m.from.email, subject: m.subject } };
     let priced = 0;
     if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
@@ -598,7 +598,7 @@ Tel: ${esc(st.phone)}</textarea></label>
           ${f("project", "Project")}${f("reference", "Reference (LPO / quote no.)")}</div>
         ${f("subject", "Subject")}
         <label>Status<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
-      <div class="row"><h3 class="grow">Items</h3><button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
+      <div class="row"><h3 class="grow">Items</h3>${d.mail && d.mail.id ? `<button class="btn ghost" onclick="itemsFromMail()">📥 Items from email</button>` : ""}<button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
       <div id="items"></div>
       ${money_}
       <h3>Notes & Terms</h3><div class="card">
@@ -684,6 +684,20 @@ Tel: ${esc(st.phone)}</textarea></label>
     if (cash) box.insertAdjacentHTML("beforeend", `<small class="cash-note">💵 Cash order: below AED ${money(cashLimit()).replace(/\.00$/, "")}, payment term set to cash</small>`);
     const ta = document.querySelector('[data-k="terms"]'); if (ta && draft.terms !== before) ta.value = draft.terms;
   }
+  window.itemsFromMail = async () => {
+    const id = draft.mail && draft.mail.id; if (!id) return;
+    toast("Reading the email…");
+    try {
+      const m = MSG[id] || (MSG[id] = await window.JSIGmail.getMessage(DB.settings.google_client_id, id));
+      const found = P().extractFromMail(m);
+      if (!found.length) return toast("No item lines found in this email. Add them with + Add item.", true);
+      let priced = 0;
+      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); priced++; } }
+        it.rate = it.rate || 0; it.material = it.material || 0; it.labour = it.labour || 0; });
+      draft.items = draft.items.filter((it) => (it.description || "").trim()).concat(found);
+      renderItems(); toast(`Added ${found.length} items from the email${priced ? `, ${priced} priced` : ""}`);
+    } catch (e) { toast("Could not read the email: " + e.message, true); }
+  };
   window.addItem = () => { draft.items.push({ description: "", unit: "Nos", qty: 1, rate: 0, material: 0, labour: 0 }); renderItems();
     const all = document.querySelectorAll('#items textarea'); if (all.length) all[all.length - 1].focus(); };
   window.delItem = (i) => { draft.items.splice(i, 1); renderItems(); };

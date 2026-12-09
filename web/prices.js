@@ -120,10 +120,21 @@
       if (!qty || !desc || /^\d+$/.test(desc.trim())) return;
       items.push({ description: clean(desc), unit: UNIT_MAP[String(unit || "").toLowerCase()] || "Nos", qty });
     };
+    const unitOnly = new RegExp(`^${UNIT_RE}\\.?$`, "i"), numOnly = /^\d[\d,]*(?:\.\d+)?$/;
     let pending = "";
     for (const raw of String(text || "").split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
+      if (line.includes("\t")) { // table row: Sl | Description | Unit | Qty (any order)
+        const cells = line.split("\t").map((c) => c.trim()).filter(Boolean);
+        const nums = cells.filter((c) => numOnly.test(c)), unit = cells.find((c) => unitOnly.test(c));
+        const texts = cells.filter((c) => !numOnly.test(c) && !unitOnly.test(c) && /[A-Za-z]{2}/.test(c));
+        if (nums.length && texts.length) {
+          const desc = texts.sort((a, b) => b.length - a.length)[0];
+          const qty = numOnly.test(cells[0]) && nums.length > 1 ? nums[1] : nums[0];
+          if (!skip.test(desc)) { push(desc, qty, unit ? unit.replace(/\.$/, "") : ""); pending = ""; continue; }
+        }
+      }
       if (line.length > 220 || skip.test(line)) { pending = ""; continue; }
       let m;
       if ((m = line.match(reQtyOnly))) { if (pending) push(pending, m[1], m[2]); pending = ""; continue; }
@@ -135,5 +146,12 @@
     return items;
   }
 
-  window.JSIPrices = { load, clear, suggest, importExcel, extractItems, count: () => (load() ? data.entries.length : 0), info: () => load() };
+  // Try the plain-text body first, then the HTML version (some senders put the list only in HTML or a table).
+  function extractFromMail(m) {
+    const a = extractItems(m.body, m.subject);
+    if (a.length || !m.bodyHtml) return a;
+    return extractItems(m.bodyHtml, m.subject);
+  }
+
+  window.JSIPrices = { load, clear, suggest, importExcel, extractItems, extractFromMail, count: () => (load() ? data.entries.length : 0), info: () => load() };
 })();

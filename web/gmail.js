@@ -52,15 +52,24 @@
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new TextDecoder("utf-8").decode(bytes);
   }
-  function bodyOf(part) {
+  // HTML to plain text that keeps line breaks and table cells (tab between cells, one row per line).
+  function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("style,script,head").forEach((e) => e.remove());
+    doc.querySelectorAll("br").forEach((e) => e.replaceWith("\n"));
+    doc.querySelectorAll("td,th").forEach((e) => e.append("\t"));
+    doc.querySelectorAll("p,div,tr,li,h1,h2,h3,h4,h5,h6,table,blockquote").forEach((e) => { e.prepend("\n"); e.append("\n"); });
+    return (doc.body ? doc.body.textContent : "").replace(/\u00a0/g, " ").replace(/[ \f\v]+/g, " ")
+      .replace(/ *\t */g, "\t").replace(/\t+\n/g, "\n").replace(/\n[ \t]*\n[ \t\n]*/g, "\n\n").trim();
+  }
+  function findPart(part, mime) {
     if (!part) return "";
-    if (part.mimeType === "text/plain" && part.body && part.body.data) return b64urlDecode(part.body.data);
-    if (part.parts) { for (const p of part.parts) { const t = bodyOf(p); if (t) return t; } }
-    if (part.mimeType === "text/html" && part.body && part.body.data) {
-      const div = document.createElement("div"); div.innerHTML = b64urlDecode(part.body.data); return div.innerText;
-    }
+    if (part.mimeType === mime && part.body && part.body.data && !part.filename) return b64urlDecode(part.body.data);
+    for (const p of part.parts || []) { const t = findPart(p, mime); if (t) return t; }
     return "";
   }
+  function bodyOf(part) { return findPart(part, "text/plain") || htmlToText(findPart(part, "text/html")); }
+  function htmlBodyOf(part) { const h = findPart(part, "text/html"); return h ? htmlToText(h) : ""; }
   function attachmentsOf(part, out) {
     out = out || [];
     if (!part) return out;
@@ -85,7 +94,7 @@
     const m = await api(clientId, `/messages/${id}?format=full`);
     return { id: m.id, threadId: m.threadId, from: parseFrom(hdr(m, "From")), fromRaw: hdr(m, "From"), to: hdr(m, "To"), subject: hdr(m, "Subject"),
       messageId: hdr(m, "Message-ID") || hdr(m, "Message-Id"), references: hdr(m, "References"), date: new Date(+m.internalDate),
-      body: bodyOf(m.payload), attachments: attachmentsOf(m.payload) };
+      body: bodyOf(m.payload), bodyHtml: htmlBodyOf(m.payload), attachments: attachmentsOf(m.payload) };
   }
   async function getAttachment(clientId, msgId, att) {
     const r = await api(clientId, `/messages/${msgId}/attachments/${att.id}`);
