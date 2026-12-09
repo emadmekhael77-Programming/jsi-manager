@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JSI Manager</title>
+<meta name="theme-color" content="#181A33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JSI Manager">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="icon" href="img/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="layout">
+  <nav id="sidenav" class="sidenav"></nav>
+  <div class="content">
+    <header id="topbar" class="topbar"></header>
+    <main id="main"></main>
+  </div>
+</div>
+<nav id="bottomnav" class="bottomnav"></nav>
+<div id="modal" class="modal" onclick="if(event.target===this)closeModal()"><div id="modal-body" class="modal-body"></div></div>
+<div id="toast" class="toast"></div>
+<datalist id="units"><option>Nos</option><option>Pcs</option><option>Set</option><option>Lot</option><option>LS</option><option>m</option><option>m²</option><option>m³</option><option>Lm</option><option>kg</option><option>Ton</option><option>Bag</option><option>Pallet</option><option>Load</option><option>Roll</option><option>Box</option><option>Ltr</option><option>Hr</option><option>Day</option><option>Month</option><option>Trip</option></datalist>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js"></script>
+<script src="pdf.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
