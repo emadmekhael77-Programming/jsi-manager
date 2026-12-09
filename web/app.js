@@ -986,7 +986,8 @@ Tel: ${esc(st.phone)}</textarea></label>
       <label>New username<input id="c_user" autocapitalize="none" value="JSI"></label>
       <label>New password (at least 6 characters)<input id="c_pw" type="password" autocomplete="new-password"></label>
       <label>Repeat new password<input id="c_pw2" type="password" autocomplete="new-password"></label>
-      <small class="muted">The login is kept on this device only. Set the same login on each phone or laptop you use.</small>
+      <label>Owner alert email (gets the new login every time it changes)<input id="c_alert" type="email" dir="ltr" value="${esc(authCfg().alert || "")}" placeholder="owner@example.com"></label>
+      <small class="muted">The login is kept on this device only. Set the same login on each phone or laptop you use. The new username and password are emailed to the owner alert email (and to the previous one if it changed); the change is saved only if that email is sent.</small>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="c_save">Save</button></div>`);
     $("#c_save").onclick = async () => {
       const a = authCfg();
@@ -995,9 +996,24 @@ Tel: ${esc(st.phone)}</textarea></label>
       if (!user) return toast("Enter a username", true);
       if (pw.length < 6) return toast("Password must be at least 6 characters", true);
       if (pw !== $("#c_pw2").value) return toast("Passwords do not match", true);
+      // The change is saved only after the notification email reaches the owner's alert address(es).
+      const st = DB.settings, when = new Date().toLocaleString("en-GB", { timeZone: "Asia/Dubai" });
+      const alertTo = $("#c_alert").value.trim(), oldAlert = (a.alert || "").trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(alertTo)) return toast("Enter the owner alert email", true);
+      if (!st.google_client_id) return toast("Connect the company email first (Email tab)", true);
+      const to = [...new Set([alertTo, oldAlert].filter(Boolean).map((x) => x.toLowerCase()))].join(", ");
+      $("#c_save").disabled = true; toast("Sending notification email…");
+      try {
+        await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to,
+          subject: `JSI Manager: login changed (${when})`,
+          body: `The JSI Manager login was changed on ${when} (Dubai time).\n\nNew username: ${user}\nNew password: ${pw}\nOwner alert email: ${alertTo}\n\nDevice: ${navigator.userAgent}\n\nThe new login works on the device where it was changed. Other devices keep their own login until it is changed there too.` });
+      } catch (e) {
+        $("#c_save").disabled = false;
+        return toast("Login NOT changed: the notification email could not be sent (" + e.message + ")", true);
+      }
       const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-      localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [user], salt, iter: 150000, hash: await pbkdf2(pw, salt, 150000) }));
-      closeModal(); toast("Login changed ✓");
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [user], salt, iter: 150000, hash: await pbkdf2(pw, salt, 150000), alert: alertTo }));
+      closeModal(); toast("Login changed ✓ and the owner was notified by email");
     };
   };
 
