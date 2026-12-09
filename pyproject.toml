@@ -1,0 +1,26 @@
+[project]
+name = "jsi-manager"
+version = "1.0.0"
+description = "JSI Design Fit and Supply - Supply & Contracting manager (offline)"
+requires-python = ">=3.10"
+authors = [{ name = "JSI Design Fit and Supply" }]
+dependencies = [
+    "flet==1.1.4",
+    "reportlab>=4.2",
+    "pillow",
+    "arabic-reshaper>=3.0",
+    "python-bidi==0.4.2",
+]
+
+[tool.flet]
+org = "com.jsidesignfit"
+product = "JSI Manager"
+company = "JSI Design Fit and Supply"
+copyright = "Copyright (C) 2026 JSI Design Fit and Supply"
+icon_background = "#181A33"
+
+[tool.flet.app]
+path = "src"
+
+[tool.flet.android]
+adaptive_icon_background = "#181A33"
