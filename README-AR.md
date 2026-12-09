@@ -38,3 +38,13 @@ python main.py
 - موجودة في فولدر `web/` وبتشتغل من غير إنترنت بعد أول فتح، وبتتضاف للشاشة الرئيسية زي التطبيق.
 - البيانات محفوظة على الجهاز نفسه (كل جهاز ليه بياناته). استخدم «نسخة احتياطية» و«استرجاع» من الإعدادات لنقل البيانات بين الأجهزة.
 - النشر: GitHub Pages عن طريق `.github/workflows/pages.yml`.
+
+## ربط إيميل الشركة (Gmail / Google Workspace)
+البرنامج بيقرا الإيميلات ويرد بالمرفقات من info@jsi-com.net عن طريق تسجيل دخول جوجل (مفيش باسورد متخزن).
+محتاج «Client ID» مرة واحدة، يعمله أدمن حساب Google Workspace:
+1. افتح https://console.cloud.google.com واعمل مشروع جديد باسم JSI Manager.
+2. من APIs & Services ← Library فعّل **Gmail API**.
+3. من OAuth consent screen اختار **Internal** واكتب اسم التطبيق JSI Manager.
+4. من Credentials ← Create credentials ← OAuth client ID ← النوع **Web application**.
+5. في Authorized JavaScript origins اكتب: `https://emadmekhael77-programming.github.io`
+6. انسخ الـ Client ID (بيخلص بـ apps.googleusercontent.com) وحطه في البرنامج: الإعدادات ← الإيميل ← Google Client ID ← حفظ.

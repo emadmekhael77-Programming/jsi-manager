@@ -28,7 +28,7 @@
     address: "Office 53-103, Dubai Investment Park 2, Dubai, U.A.E.", pobox: "P.O. Box 12345, Dubai",
     phone: "+971 50 869 7066", email: "info@jsi-com.net", web: "www.jsidesignfit.com", license_no: "1425181", trn: "",
     bank_name: "", bank_account_name: "JSI DECORATION DESIGN & FIT-OUT EST.", bank_account_no: "", bank_iban: "", bank_swift: "",
-    mail_from: "info@jsi-com.net", mail_cc: "",
+    mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     vat_rate: "5", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.",
@@ -85,6 +85,7 @@
     return { subtotal, discount, net, vat, grand: net + vat };
   }
   window.JSI = { computeTotals, estimationUnitPrice };
+  window.JSI_SETTINGS = () => DB.settings;
 
   function convert(id, newType) {
     const src = getDoc(id);
@@ -171,7 +172,17 @@
       <label>نص الرسالة<textarea id="m_body" rows="8" dir="ltr">${esc(fillTemplate(st.mail_body || "", d, c))}</textarea></label>
       <small class="muted">${isPhone() ? "هيفتح لك تطبيق الإيميل والـ PDF متلصق في الرسالة. إيميل الشركة هيتنسخ، الصقه في خانة To لو مش موجود." :
         "هيتنزل ملف الـ PDF وهيفتح برنامج الإيميل والبيانات مكتوبة. اسحب الملف جوه الرسالة وابعت."}</small>
-      <div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="m_send">📤 إرسال</button></div>`);
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="m_send">📤 ${st.google_client_id ? "عن طريق تطبيق الإيميل" : "إرسال"}</button></div>`);
+    if (st.google_client_id) {
+      $("#m_send").insertAdjacentHTML("beforebegin", `<button class="btn gold" id="m_direct">✉️ إرسال مباشر من ${esc(st.mail_from)}</button>`);
+      $("#m_direct").onclick = async () => {
+        const to = $("#m_to").value.trim(); if (!to) return toast("اكتب إيميل الشركة", true);
+        if (!c.email && c.id) { c.email = to; save(); }
+        const args = { to, cc: $("#m_cc").value.trim(), subject: $("#m_sub").value, body: $("#m_body").value, docIds: [d.id] };
+        if (d.mail) Object.assign(args, { threadId: d.mail.threadId, inReplyTo: d.mail.messageId, references: d.mail.references });
+        closeModal(); await sendDocsViaGmail(args);
+      };
+    }
     $("#m_send").onclick = async () => {
       const to = $("#m_to").value.trim(), cc = $("#m_cc").value.trim(), sub = $("#m_sub").value, body = $("#m_body").value;
       if (to && !c.email && c.id) { c.email = to; save(); }
@@ -193,6 +204,138 @@
       } catch (e) { console.error(e); toast("تعذر الإرسال: " + e.message, true); }
     };
   };
+  async function sendDocsViaGmail({ to, cc, subject, body, docIds, threadId, inReplyTo, references }) {
+    const st = DB.settings;
+    toast("جاري الإرسال…");
+    try {
+      const attachments = [];
+      for (const id of docIds || []) {
+        const d = getDoc(id);
+        const p = await window.JSIPDF.makePdf(d, st, company(d.company_id));
+        attachments.push({ name: `${d.number}.pdf`, blob: p.output("blob") });
+      }
+      await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to, cc, subject, body, attachments, threadId, inReplyTo, references });
+      (docIds || []).forEach((id) => markSent(getDoc(id)));
+      toast("تم الإرسال ✓ من " + st.mail_from);
+    } catch (e) { console.error(e); toast("الإرسال فشل: " + e.message, true); }
+  }
+
+  // ------------------------------------------------------------------ inbox (Gmail)
+  const MAIL = { list: null, query: "in:inbox", loading: false, error: "" };
+  function inboxScreen() {
+    const st = DB.settings;
+    if (!st.google_client_id) {
+      return banner("الإيميل", st.mail_from) + `<div class="pad narrow"><div class="card">
+        <h3>ربط إيميل ${esc(st.mail_from)}</h3>
+        <p>عشان البرنامج يقرا الإيميلات ويرد عليها بالمرفقات، محتاج «Google Client ID» مرة واحدة بس. اتبع الخطوات اللي بعتهالك، وحط الكود في الإعدادات.</p>
+        <button class="btn navy" onclick="go('#/settings')">⚙️ فتح الإعدادات</button></div></div>`;
+    }
+    const filters = [["in:inbox", "الوارد"], ["in:inbox is:unread", "غير مقروء"], ["in:inbox has:attachment", "فيها مرفقات"], ["in:sent", "المُرسل"]];
+    let body;
+    if (MAIL.loading) body = `<div class="card empty">⏳ جاري التحميل…</div>`;
+    else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">حاول تاني</button></div>`;
+    else if (!MAIL.list) body = `<div class="card empty">📥<br>اضغط «تسجيل الدخول وتحديث» عشان تشوف الإيميلات<br><button class="btn gold" onclick="loadInbox()">🔐 تسجيل الدخول بجوجل</button></div>`;
+    else body = MAIL.list.map((m) => {
+      const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
+      return `<div class="card mail ${m.unread ? "unread" : ""}" onclick="go('#/mail/${m.id}')">
+        <div class="row nomb"><b class="grow ell">${esc(known ? known.name : m.from.name || m.from.email)}</b><small>${ltr(m.date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }))}</small></div>
+        <div class="ell">${esc(m.subject || "(بدون موضوع)")}</div><small class="ell">${esc(m.snippet)}</small>
+        ${known ? `<span class="chip" style="--c:#2F9E44">مسجلة</span>` : ""}</div>`;
+    }).join("") || `<div class="card empty">مفيش رسائل</div>`;
+    return banner("الإيميل", st.mail_from) + `<div class="pad">
+      <div class="tabs4">${filters.map(([q, l]) => `<button class="tab ${q === MAIL.query ? "on" : ""}" onclick="setMailQuery('${q}')">${l}</button>`).join("")}</div>
+      <div class="row"><input class="search grow" id="mailq" placeholder="🔍 بحث في الإيميلات (مثال: inquiry أو quotation)" onkeydown="if(event.key==='Enter')searchMail(this.value)">
+        <button class="btn gold" onclick="loadInbox()">🔄 تحديث</button></div>
+      <div class="list grid-docs">${body}</div></div>`;
+  }
+  window.setMailQuery = (q) => { MAIL.query = q; loadInbox(); };
+  window.searchMail = (v) => { MAIL.query = v.trim() ? v.trim() : "in:inbox"; loadInbox(); };
+  window.loadInbox = async () => {
+    MAIL.loading = true; MAIL.error = ""; render();
+    try { MAIL.list = await window.JSIGmail.listInbox(DB.settings.google_client_id, MAIL.query, 30); }
+    catch (e) { MAIL.error = e.message; }
+    MAIL.loading = false; if (location.hash.startsWith("#/inbox")) render();
+  };
+  const MSG = {};
+  function mailScreen(id) {
+    const m = MSG[id];
+    if (!m) {
+      window.JSIGmail.getMessage(DB.settings.google_client_id, id).then((x) => { MSG[id] = x; render(); }).catch((e) => toast(e.message, true));
+      return `<div class="pad"><div class="card empty">⏳ جاري فتح الرسالة…</div></div>`;
+    }
+    const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
+    const linked = DB.documents.filter((d) => d.mail && d.mail.threadId === m.threadId);
+    return `<div class="pad narrow">
+      <div class="card"><small class="muted">من</small><div><b>${esc(m.from.name)}</b> ${ltr("<" + m.from.email + ">")}</div>
+        <small class="muted">${ltr(m.date.toLocaleString("en-GB"))}</small><h3>${esc(m.subject)}</h3>
+        <div class="mailbody" dir="auto">${esc(m.body).replace(/\n/g, "<br>")}</div>
+        ${m.attachments.length ? `<div class="wrap">${m.attachments.map((a, i) => `<button class="btn ghost" onclick="openAtt('${id}',${i})">📎 ${esc(a.name)}</button>`).join("")}</div>` : ""}</div>
+      <div class="card">${known ? `🏢 الشركة مسجلة: <b>${esc(known.name)}</b>` : `<div class="row nomb"><span class="grow">الراسل مش متسجل في سجل الشركات</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ تسجيل الشركة</button></div>`}</div>
+      <div class="actions">
+        <button class="btn navy" onclick="replyModal('${id}')">↩️ رد بمرفق (عرض سعر / فاتورة / أي مستند)</button>
+        <button class="btn ghost" onclick="docFromMail('${id}')">📝 اعمل مستند من الإيميل ده</button></div>
+      ${linked.length ? `<h3>مستندات مرتبطة بالإيميل ده</h3><div class="list">${linked.map((d) => docCard(d, true)).join("")}</div>` : ""}</div>`;
+  }
+  window.openAtt = async (id, i) => {
+    const m = MSG[id], a = m.attachments[i];
+    try { const blob = await window.JSIGmail.getAttachment(DB.settings.google_client_id, id, a); window.open(URL.createObjectURL(blob), "_blank"); }
+    catch (e) { toast(e.message, true); }
+  };
+  function ensureCompanyFromMail(m) {
+    let c = DB.companies.find((x) => (x.email || "").toLowerCase() === m.from.email);
+    if (!c) {
+      const dom = m.from.email.split("@")[1] || "";
+      const guess = m.from.name || dom.split(".")[0];
+      c = { id: newId(), name: guess.replace(/\b\w/g, (x) => x.toUpperCase()), name_ar: "", kind: "Client", contact_person: m.from.name, phone: "", email: m.from.email, address: "", trn: "", notes: "" };
+      DB.companies.push(c); save();
+    }
+    return c;
+  }
+  window.companyFromMail = (id) => { const c = ensureCompanyFromMail(MSG[id]); toast("تم تسجيل الشركة، راجع بياناتها"); go("#/company/" + c.id); };
+  window.docFromMail = (id) => {
+    modal(`<h3>مستند جديد من الإيميل</h3>${["supply", "contracting"].map((dept) => `<p><b>قسم ${DEPT_AR[dept]}</b></p><div class="wrap">${TYPES.map((t) =>
+      `<button class="btn ghost" onclick="closeModal();makeDocFromMail('${id}','${dept}','${t}')">${TYPE_ICON[t]} ${TYPE_AR[t]}</button>`).join("")}</div>`).join("")}
+      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+  };
+  window.makeDocFromMail = (id, dept, type) => {
+    const m = MSG[id], c = ensureCompanyFromMail(m);
+    const d = { id: newId(), dept, doc_type: type, number: nextNumber(dept, type), date: today(),
+      due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
+      company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
+      status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
+      paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: [],
+      mail: { id: m.id, threadId: m.threadId, messageId: m.messageId, references: m.references, from: m.from.email, subject: m.subject } };
+    DB.documents.push(d); save(); toast(`تم إنشاء ${TYPE_AR[type]}، ضيف البنود`); go("#/edit/" + d.id);
+  };
+  window.replyModal = (id) => {
+    const m = MSG[id], st = DB.settings;
+    const c = DB.companies.find((x) => (x.email || "").toLowerCase() === m.from.email);
+    const docs = DB.documents.filter((d) => (c && d.company_id === c.id) || (d.mail && d.mail.threadId === m.threadId))
+      .concat(DB.documents.filter((d) => !(c && d.company_id === c.id)).sort((a, b) => b.id - a.id).slice(0, 15))
+      .filter((d, i, arr) => arr.indexOf(d) === i);
+    const subj = /^re:/i.test(m.subject) ? m.subject : "Re: " + m.subject;
+    modal(`<h3>↩️ رد على ${esc(m.from.name || m.from.email)}</h3>
+      <label>إلى<input id="r_to" dir="ltr" value="${esc(m.from.email)}"></label>
+      <label>الموضوع<input id="r_sub" dir="ltr" value="${esc(subj)}"></label>
+      <label>الرسالة<textarea id="r_body" rows="7" dir="ltr">Dear ${esc(m.from.name || "Sir / Madam")},
+
+Thank you for your email. Please find attached our documents as requested.
+
+Best regards,
+${esc(st.signatory)}
+${esc(st.brand)}
+Tel: ${esc(st.phone)}</textarea></label>
+      <p><b>المرفقات (اختار مستند أو أكتر):</b></p>
+      <div class="pick">${docs.map((d) => `<label class="pickrow"><input type="checkbox" value="${d.id}" ${d.mail && d.mail.threadId === m.threadId ? "checked" : ""}>
+        <span>${TYPE_ICON[d.doc_type]} ${ltr(d.number)} – ${esc((company(d.company_id) || {}).name || "")}</span></label>`).join("") || '<small class="muted">مفيش مستندات لسه. اعمل عرض سعر الأول من «اعمل مستند من الإيميل ده».</small>'}</div>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="r_send">📤 إرسال الرد</button></div>`);
+    $("#r_send").onclick = async () => {
+      const ids = [...document.querySelectorAll(".pick input:checked")].map((x) => +x.value);
+      const args = { to: $("#r_to").value.trim(), subject: $("#r_sub").value, body: $("#r_body").value, docIds: ids, threadId: m.threadId, inReplyTo: m.messageId, references: m.references };
+      closeModal(); await sendDocsViaGmail(args);
+    };
+  };
+
   function markSent(d) {
     if (d.status === "Draft") { d.status = d.doc_type === "invoice" ? "Issued" : d.doc_type === "estimation" ? "Draft" : "Sent"; save(); setTimeout(render, 300); }
   }
@@ -477,7 +620,7 @@
       ["بيانات الشركة (تظهر في الهيدلتر)", [["brand", "الاسم التجاري"], ["legal_name", "الاسم القانوني"], ["arabic_name", "الاسم بالعربي"], ["tagline", "الشعار النصي"],
         ["license_no", "رقم الرخصة"], ["trn", "الرقم الضريبي TRN"], ["address", "العنوان"], ["pobox", "صندوق البريد"], ["phone", "الهاتف"], ["email", "الإيميل"], ["web", "الموقع"]]],
       ["بيانات البنك (تظهر في الفاتورة)", [["bank_name", "اسم البنك"], ["bank_account_name", "اسم الحساب"], ["bank_account_no", "رقم الحساب"], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
-      ["الإيميل", [["mail_from", "إيميل الإرسال"], ["mail_cc", "نسخة CC دايمة (اختياري)"]]],
+      ["الإيميل", [["mail_from", "إيميل الإرسال"], ["mail_cc", "نسخة CC دايمة (اختياري)"], ["google_client_id", "Google Client ID (لربط Gmail)"]]],
       ["التوقيع والضريبة", [["signatory", "اسم المفوض بالتوقيع"], ["signatory_title", "المسمى الوظيفي"], ["vat_rate", "نسبة الضريبة الافتراضية %"]]],
     ];
     const terms = [["terms_supply_quotation", "شروط عرض سعر التوريد"], ["terms_contracting_quotation", "شروط عرض سعر المقاولات"], ["terms_invoice", "شروط الفاتورة"], ["terms_inquiry", "تعليمات الاستفسار للمورد"]];
@@ -538,7 +681,7 @@
   function notFound() { return `<div class="pad"><div class="card empty">المستند مش موجود<br><button class="btn text" onclick="go('#/home')">الرئيسية</button></div></div>`; }
 
   // ------------------------------------------------------------------ router
-  const NAV = [["home", "🏠", "الرئيسية"], ["dept/supply", "🚚", "التوريد"], ["dept/contracting", "🛠️", "المقاولات"], ["companies", "🏢", "الشركات"], ["settings", "⚙️", "الإعدادات"]];
+  const NAV = [["home", "🏠", "الرئيسية"], ["dept/supply", "🚚", "التوريد"], ["dept/contracting", "🛠️", "المقاولات"], ["companies", "🏢", "الشركات"], ["inbox", "📥", "الإيميل"], ["settings", "⚙️", "الإعدادات"]];
   function render() {
     const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/");
     let html, title = "", sub = false;
@@ -550,6 +693,8 @@
       case "companies": html = companiesScreen(); break;
       case "company": html = companyScreen(parts[1]); sub = true; title = parts[1] === "new" ? "شركة جديدة" : "تعديل شركة"; break;
       case "settings": html = settingsScreen(); break;
+      case "inbox": html = inboxScreen(); break;
+      case "mail": html = mailScreen(parts[1]); sub = true; title = "رسالة"; break;
       default: html = dashboard();
     }
     const key = parts[0] === "dept" ? "dept/" + parts[1] : parts[0];
