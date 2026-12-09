@@ -104,6 +104,8 @@ textarea { resize: vertical; }
 .btn.text { background: none; color: var(--navy2); padding: 6px 8px; }
 .btn.danger { background: var(--red); color: #fff; }
 .btn.danger-ghost { background: #fff; color: var(--red); border-color: #EBC9C9; }
+.btn.wa { background: #25D366; color: #fff; }
+.btn.wa-ghost { background: #fff; color: #128C7E; border-color: #9FE3BC; }
 .btn.sq { padding: 8px 10px; border-radius: 12px; }
 .btn.big { padding: 12px 26px; font-size: 16px; }
 .btn:active { transform: scale(.98); }

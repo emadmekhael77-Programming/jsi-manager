@@ -28,7 +28,8 @@
     address: "Office 53-103, Dubai Investment Park 2, Dubai, U.A.E.", pobox: "P.O. Box 12345, Dubai",
     phone: "+971 50 869 7066", email: "info@jsi-com.net", web: "www.jsidesignfit.com", license_no: "1425181", trn: "",
     bank_name: "", bank_account_name: "JSI DECORATION DESIGN & FIT-OUT EST.", bank_account_no: "", bank_iban: "", bank_swift: "",
-    mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "", suggest_markup: "15",
+    mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "1004328871969-8r4260tpa2u925kvqu8keva6plo4svte.apps.googleusercontent.com", suggest_markup: "15",
+    profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     vat_rate: "5", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.",
@@ -43,6 +44,7 @@
     try { DB = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { DB = null; }
     if (!DB) DB = { companies: [], documents: [], settings: {}, nextId: 1 };
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {});
+    if (!DB.settings.google_client_id) DB.settings.google_client_id = DEFAULT_SETTINGS.google_client_id;
   }
   function save() { localStorage.setItem(KEY, JSON.stringify(DB)); }
   const newId = () => DB.nextId++;
@@ -220,6 +222,100 @@
     } catch (e) { console.error(e); toast("الإرسال فشل: " + e.message, true); }
   }
 
+  // ------------------------------------------------------------------ company profile (WhatsApp / email)
+  const PROFILE_FILE = "docs/JSI-Company-Profile.pdf", PROFILE_NAME = "JSI-Design-Fit-and-Supply-Company-Profile.pdf";
+  const profileUrl = () => new URL(PROFILE_FILE, location.href).href;
+  let profileBlob = null;
+  async function getProfile() {
+    if (!profileBlob) {
+      const r = await fetch(PROFILE_FILE);
+      if (!r.ok) throw new Error("ملف البروفايل مش موجود");
+      profileBlob = await r.blob();
+    }
+    return new File([profileBlob], PROFILE_NAME, { type: "application/pdf" });
+  }
+  function waNumber(phone) {
+    let n = (phone || "").replace(/[^\d+]/g, "");
+    if (n.startsWith("+")) n = n.slice(1); else if (n.startsWith("00")) n = n.slice(2); else if (n.startsWith("0")) n = "971" + n.slice(1);
+    return n.replace(/\D/g, "");
+  }
+  function profileText(c) {
+    const st = DB.settings;
+    const map = { contact: (c && c.contact_person) || "Sir / Madam", brand: st.brand || "", signatory: st.signatory || "",
+      phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "" };
+    return (st.profile_msg || DEFAULT_SETTINGS.profile_msg).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+  }
+  window.sendProfile = function (cid) {
+    const st = DB.settings;
+    const cos = [...DB.companies].sort((a, b) => a.name.localeCompare(b.name));
+    modal(`<h3>📘 إرسال بروفايل الشركة</h3>
+      <label>الشركة (اختياري)<select id="p_co"><option value="">— بدون —</option>${cos.map((c) => `<option value="${c.id}" ${+cid === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      <div class="grid-f"><label>رقم الواتساب<input id="p_ph" type="tel" dir="ltr" placeholder="+971 50 000 0000"></label>
+      <label>الإيميل<input id="p_to" type="email" dir="ltr" placeholder="name@company.com"></label></div>
+      <label>الموضوع (للإيميل)<input id="p_sub" dir="ltr" value="${esc("Company Profile – " + st.brand)}"></label>
+      <label>نص الرسالة<textarea id="p_body" rows="7" dir="ltr"></textarea></label>
+      <div class="wrap">
+        <button class="btn wa" id="p_wa_file">🟢 واتساب (ملف PDF)</button>
+        <button class="btn wa-ghost" id="p_wa_link">🟢 واتساب (رابط)</button>
+        ${st.google_client_id ? `<button class="btn gold" id="p_gmail">✉️ إيميل مباشر من ${esc(st.mail_from)}</button>` : ""}
+        <button class="btn navy" id="p_mail">📧 تطبيق الإيميل</button>
+        <button class="btn ghost" onclick="viewProfile()">👁️ عرض</button></div>
+      <small class="muted">«ملف PDF» بيفتح المشاركة وتختار واتساب ثم الشخص. «رابط» بيفتح محادثة الرقم على طول (موبايل أو WhatsApp Web) ومعاها رابط تحميل البروفايل.</small>
+      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+    const fill = () => {
+      const c = company($("#p_co").value) || {};
+      $("#p_ph").value = c.phone || ""; $("#p_to").value = c.email || ""; $("#p_body").value = profileText(c);
+    };
+    fill(); $("#p_co").onchange = fill;
+    const cur = () => company($("#p_co").value);
+    const remember = (k, v) => { const c = cur(); if (c && v && !c[k]) { c[k] = v; save(); } };
+    const note = (how) => { const c = cur(); if (c) { c.notes = ((c.notes || "") + `\n[${today()}] Company profile sent by ${how}`).trim(); save(); } };
+    $("#p_wa_file").onclick = async () => {
+      try {
+        const file = await getProfile(), text = $("#p_body").value;
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], text }); note("WhatsApp"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
+        } else {
+          toast("المتصفح ده مبيبعتش ملفات للواتساب، هبعت رابط بدل كده");
+          $("#p_wa_link").click();
+        }
+      } catch (e) { toast(e.message, true); }
+    };
+    $("#p_wa_link").onclick = () => {
+      const ph = waNumber($("#p_ph").value);
+      remember("phone", $("#p_ph").value.trim());
+      const text = $("#p_body").value + "\n\nCompany profile (PDF): " + profileUrl();
+      const url = (ph ? `https://wa.me/${ph}` : "https://wa.me/") + "?text=" + encodeURIComponent(text);
+      window.open(url, "_blank"); note("WhatsApp"); closeModal();
+    };
+    if ($("#p_gmail")) $("#p_gmail").onclick = async () => {
+      const to = $("#p_to").value.trim(); if (!to) return toast("اكتب الإيميل", true);
+      remember("email", to);
+      const args = { to, cc: st.mail_cc || "", subject: $("#p_sub").value, body: $("#p_body").value };
+      closeModal(); toast("جاري الإرسال…");
+      try {
+        const f = await getProfile();
+        await window.JSIGmail.send(st.google_client_id, Object.assign({ from: `${st.brand} <${st.mail_from}>`, attachments: [{ name: PROFILE_NAME, blob: f }] }, args));
+        note("email"); toast("تم إرسال البروفايل ✓");
+      } catch (e) { console.error(e); toast("الإرسال فشل: " + e.message, true); }
+    };
+    $("#p_mail").onclick = async () => {
+      const to = $("#p_to").value.trim(), sub = $("#p_sub").value, body = $("#p_body").value;
+      remember("email", to);
+      try {
+        const file = await getProfile();
+        if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
+          if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("الإيميل اتنسخ ✓"); } catch (e) {} }
+          try { await navigator.share({ files: [file], title: sub, text: body }); note("email"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
+        } else {
+          const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\nCompany profile (PDF): " + profileUrl())}`];
+          location.href = `mailto:${encodeURIComponent(to)}?${q.join("&")}`; note("email"); closeModal();
+        }
+      } catch (e) { toast(e.message, true); }
+    };
+  };
+  window.viewProfile = () => window.open(PROFILE_FILE, "_blank");
+
   // ------------------------------------------------------------------ inbox (Gmail)
   const MAIL = { list: null, query: "in:inbox", loading: false, error: "" };
   function inboxScreen() {
@@ -379,6 +475,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div class="card stat"><small>🏢 الشركات المسجلة</small><b>${DB.companies.length}</b></div>
         <div class="card stat"><small>💰 إجمالي المستحقات</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
       <div class="grid2-lg">${s}${c}</div>
+      <div class="card row nomb link" onclick="sendProfile()"><span class="grow">📘 إرسال بروفايل الشركة</span><b>واتساب / إيميل ‹</b></div>
       <div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 قائمة الأسعار المرجعية</span><b>${P().count() ? P().count() + " صنف" : "ارفع ملف الإكسيل ‹"}</b></div>
       <div class="row"><h3 class="grow">آخر المستندات</h3><button class="btn gold" onclick="newDocModal()">＋ مستند جديد</button></div>
       <div class="list">${recent.map((d) => docCard(d, true)).join("") || `<div class="card empty">لسه مفيش مستندات. ابدأ بتسجيل شركة، وبعدين اعمل أول عرض سعر.</div>`}</div></div>`;
@@ -614,6 +711,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     return `<div class="pad narrow" id="coform"><div class="card"><h3>${id === "new" ? "تسجيل شركة جديدة" : "بيانات الشركة"}</h3>${companyForm(c)}</div>
       <div class="savebar"><button class="btn ghost" onclick="history.back()">إلغاء</button><button class="btn navy big" onclick="saveCo('${id}')">💾 حفظ</button></div>
       ${docs.length ? `<h3>مستندات الشركة (${docs.length})</h3><div class="list">${docs.map((d) => docCard(d, true)).join("")}</div>` : ""}
+      ${id !== "new" ? `<button class="btn gold" onclick="sendProfile(${c.id})">📘 إرسال بروفايل الشركة (واتساب / إيميل)</button>` : ""}
       ${id !== "new" ? `<button class="btn danger-ghost" onclick="delCo(${c.id})">🗑️ حذف الشركة</button>` : ""}</div>`;
   }
   window.saveCo = (id) => {
@@ -704,6 +802,8 @@ Tel: ${esc(st.phone)}</textarea></label>
       ${groups.map(([title, keys]) => `<h3>${title}</h3><div class="card grid-f">${keys.map(([k, l]) => `<label>${l}<input data-s="${k}" value="${esc(s[k])}" ${k === "arabic_name" ? "" : 'dir="ltr"'}></label>`).join("")}</div>`).join("")}
       <h3>نص رسالة الإيميل</h3><div class="card"><label>الكلمات اللي بين { } بتتغير لوحدها: {contact} {doctype} {number} {project} {signatory} {brand}
         <textarea data-s="mail_body" rows="9" dir="ltr">${esc(s.mail_body)}</textarea></label></div>
+      <h3>رسالة إرسال البروفايل (واتساب / إيميل)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
+        <textarea data-s="profile_msg" rows="9" dir="ltr">${esc(s.profile_msg)}</textarea></label></div>
       <h3>الشروط الافتراضية</h3><div class="card">${terms.map(([k, l]) => `<label>${l}<textarea data-s="${k}" rows="5" dir="ltr">${esc(s[k])}</textarea></label>`).join("")}</div>
       <div class="savebar"><button class="btn navy big" onclick="saveSettings()">💾 حفظ الإعدادات</button></div>
       <h3>أدوات</h3><div class="card tools">

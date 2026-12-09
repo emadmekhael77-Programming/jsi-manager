@@ -115,9 +115,16 @@
         `Content-Disposition: attachment; filename="${a.name}"`, "", data);
     }
     lines.push(`--${boundary}--`);
-    const raw = btoa(unescape(encodeURIComponent(lines.join("\r\n")))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    return api(clientId, "/messages/send", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(threadId ? { raw, threadId } : { raw }) });
+    // Upload endpoint (multipart): allows attachments up to 35 MB, unlike the 5 MB JSON "raw" body.
+    const mime = lines.join("\r\n"), b2 = "jsi_up_" + Math.random().toString(36).slice(2);
+    const payload = new Blob([`--${b2}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`, JSON.stringify(threadId ? { threadId } : {}),
+      `\r\n--${b2}\r\nContent-Type: message/rfc822\r\n\r\n`, mime, `\r\n--${b2}--`]);
+    const t = await getToken(clientId, true);
+    const r = await fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart",
+      { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": `multipart/related; boundary=${b2}` }, body: payload });
+    if (r.status === 401) { token = null; throw new Error("انتهت الجلسة، جرّب تاني"); }
+    if (!r.ok) throw new Error("Gmail: " + r.status + " " + (await r.text()).slice(0, 160));
+    return r.json();
   }
 
   function disconnect() {
