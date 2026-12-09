@@ -58,12 +58,12 @@
     const sheetName = wb.SheetNames.find((n) => /price\s*list/i.test(n)) || wb.SheetNames.find((n) => /items/i.test(n)) || wb.SheetNames[0];
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: null });
     const hi = rows.findIndex((r) => r && r.some((c) => /desc/i.test(String(c || ""))));
-    if (hi < 0) throw new Error("مش لاقي عمود الوصف (Description) في الملف");
+    if (hi < 0) throw new Error("Could not find the Description column in the file");
     const H = rows[hi].map((h) => String(h || "").toLowerCase());
     const c = { d: pickCol(H, [/item description/, /desc/]), u: pickCol(H, [/^unit$/, /unit(?!.*price)/]), p: pickCol(H, [/unit price/, /rate/, /price/]),
       s: pickCol(H, [/supplier/, /vendor/]), lpo: pickCol(H, [/lpo no/, /lpo/, /po no/]), date: pickCol(H, [/lpo date/, /date/]),
       proj: pickCol(H, [/project/]), qty: pickCol(H, [/^qty/, /quantity/]) };
-    if (c.p < 0) throw new Error("مش لاقي عمود السعر (Unit Price) في الملف");
+    if (c.p < 0) throw new Error("Could not find the Unit Price column in the file");
     const groups = new Map();
     for (const r of rows.slice(hi + 1)) {
       if (!r || !r[c.d]) continue;
@@ -80,7 +80,7 @@
       groups.set(k, g);
     }
     const entries = [...groups.values()];
-    if (!entries.length) throw new Error("الملف مفيهوش أسعار");
+    if (!entries.length) throw new Error("The file has no prices");
     saveData({ file: file.name, imported: new Date().toISOString().slice(0, 10), sheet: sheetName, rows: rows.length - hi - 1, entries });
     return data;
   }

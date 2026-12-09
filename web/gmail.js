@@ -11,7 +11,7 @@
     gisLoaded = new Promise((res, rej) => {
       const s = document.createElement("script");
       s.src = "https://accounts.google.com/gsi/client"; s.async = true;
-      s.onload = res; s.onerror = () => { gisLoaded = null; rej(new Error("مفيش إنترنت أو جوجل مش متاح")); };
+      s.onload = res; s.onerror = () => { gisLoaded = null; rej(new Error("No internet, or Google is unreachable")); };
       document.head.appendChild(s);
     });
     return gisLoaded;
@@ -19,7 +19,7 @@
 
   async function getToken(clientId, interactive) {
     if (token && Date.now() < tokenExp - 60000) return token;
-    if (!clientId) throw new Error("لازم تكتب Google Client ID في الإعدادات الأول");
+    if (!clientId) throw new Error("Add the Google Client ID in Settings first");
     await loadGis();
     return new Promise((res, rej) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
@@ -31,7 +31,7 @@
           localStorage.setItem("jsi_gmail_connected", "1");
           res(token);
         },
-        error_callback: (e) => rej(new Error(e.message || e.type || "تم إلغاء تسجيل الدخول")),
+        error_callback: (e) => rej(new Error(e.message || e.type || "Sign-in was cancelled")),
       });
       tokenClient.requestAccessToken();
     });
@@ -40,7 +40,7 @@
   async function api(clientId, path, opts) {
     const t = await getToken(clientId, true);
     const r = await fetch(API + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: "Bearer " + t }, (opts && opts.headers) || {}) }));
-    if (r.status === 401) { token = null; throw new Error("انتهت الجلسة، اضغط تحديث تاني"); }
+    if (r.status === 401) { token = null; throw new Error("Session expired, tap Refresh again"); }
     if (!r.ok) throw new Error("Gmail: " + r.status + " " + (await r.text()).slice(0, 160));
     return r.json();
   }
@@ -122,7 +122,7 @@
     const t = await getToken(clientId, true);
     const r = await fetch("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart",
       { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": `multipart/related; boundary=${b2}` }, body: payload });
-    if (r.status === 401) { token = null; throw new Error("انتهت الجلسة، جرّب تاني"); }
+    if (r.status === 401) { token = null; throw new Error("Session expired, please try again"); }
     if (!r.ok) throw new Error("Gmail: " + r.status + " " + (await r.text()).slice(0, 160));
     return r.json();
   }

@@ -79,7 +79,7 @@ label { display: block; font-size: 12.5px; color: var(--grey); margin-bottom: 9p
 input, select, textarea { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 16px; color: var(--navy); background: #fff;
   border: 1px solid #DDD8CC; border-radius: 12px; padding: 10px 12px; outline: none; -webkit-appearance: none; appearance: none; }
 select { background-image: linear-gradient(45deg, transparent 50%, var(--grey) 50%), linear-gradient(135deg, var(--grey) 50%, transparent 50%);
-  background-position: 18px 50%, 13px 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-left: 30px; }
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
 input:focus, select:focus, textarea:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(196,154,82,.18); }
 textarea { resize: vertical; }
 .search { margin: 0; }
@@ -91,7 +91,8 @@ textarea { resize: vertical; }
 .item-ed .sm { margin-bottom: 8px; }
 .item-amt { grid-column: 2 / 4; display: flex; justify-content: space-between; align-items: center; }
 .item-amt b { font-size: 15px; }
-.savebar { display: flex; gap: 10px; justify-content: flex-end; margin: 14px 0; }
+.savebar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin: 14px 0; }
+.savebar .btn.big { flex: 1 1 150px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .tools .btn { flex: 1 1 220px; }
 
@@ -151,7 +152,7 @@ textarea { resize: vertical; }
 @media (min-width: 900px) { .grid2-lg { grid-template-columns: 1fr 1fr; } }
 .banner::after { left: 6%; }
 .mail { cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
-.mail.unread { border-right: 4px solid var(--gold); }
+.mail.unread { border-left: 4px solid var(--gold); }
 .mail.unread b { font-weight: 800; }
 .row.nomb { margin-bottom: 0; }
 .mailbody { white-space: normal; line-height: 1.7; margin: 10px 0; max-height: 50vh; overflow: auto; font-size: 14px; }
@@ -163,3 +164,13 @@ textarea { resize: vertical; }
 .hint:not(:empty) { padding: 6px 10px; margin-top: 4px; }
 .price b { font-size: 14px; } .pick-s { cursor: pointer; } .pick-s:hover { outline: 2px solid var(--gold); }
 .link { cursor: pointer; }
+
+/* login */
+body.locked .layout, body.locked .bottomnav { display: none; }
+#login { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: linear-gradient(160deg, var(--navy) 0%, var(--navy2) 100%); }
+.login-card { background: #fff; border-radius: 22px; padding: 26px 22px; width: 100%; max-width: 380px; text-align: center; border-top: 5px solid var(--gold); }
+.login-card img { width: 96px; height: 96px; object-fit: contain; background: var(--navy); border-radius: 18px; padding: 8px; }
+.login-card h2 { margin: 12px 0 2px; font-size: 20px; } .login-card > small { display: block; color: var(--grey); margin-bottom: 16px; }
+.login-card label { text-align: left; } .login-card .btn { width: 100%; margin-top: 6px; } .login-card .red { display: block; margin-top: 10px; color: var(--red); }
+.cash-note { display: block; margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: #EAF6EC; color: #2F7A3E; font-weight: 700; }

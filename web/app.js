@@ -2,25 +2,25 @@
 (function () {
   "use strict";
   const KEY = "jsi_manager_data_v1";
-  const DEPT_AR = { supply: "التوريد", contracting: "المقاولات" };
+  const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
   const TYPES = ["inquiry", "estimation", "quotation", "invoice"];
-  const TYPE_AR = { inquiry: "استفسار", estimation: "تقدير تكلفة", quotation: "عرض سعر", invoice: "فاتورة" };
-  const TYPE_PL = { inquiry: "الاستفسارات", estimation: "التقديرات", quotation: "عروض الأسعار", invoice: "الفواتير" };
+  const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", invoice: "Invoice" };
+  const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", invoice: "Invoices" };
   const TYPE_EN = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", invoice: "Invoice" };
   const TYPE_CODE = { inquiry: "INQ", estimation: "EST", quotation: "QT", invoice: "INV" };
   const TYPE_ICON = { inquiry: "❓", estimation: "🧮", quotation: "💲", invoice: "🧾" };
-  const DUE_AR = { inquiry: "آخر موعد للرد", estimation: "التاريخ المستهدف", quotation: "صالح حتى", invoice: "تاريخ الاستحقاق" };
+  const DUE_AR = { inquiry: "Reply by", estimation: "Target date", quotation: "Valid until", invoice: "Due date" };
   const STATUSES = {
     inquiry: ["Draft", "Sent", "Replied", "Closed"], estimation: ["Draft", "Approved", "Quoted"],
     quotation: ["Draft", "Sent", "Accepted", "Rejected"], invoice: ["Draft", "Issued", "Partially Paid", "Paid", "Cancelled"],
   };
-  const STATUS_AR = { Draft: "مسودة", Sent: "مُرسل", Replied: "تم الرد", Closed: "مغلق", Approved: "معتمد", Quoted: "تم التسعير",
-    Accepted: "مقبول", Rejected: "مرفوض", Issued: "صادرة", "Partially Paid": "مدفوعة جزئياً", Paid: "مدفوعة", Cancelled: "ملغاة" };
+  const STATUS_AR = { Draft: "Draft", Sent: "Sent", Replied: "Replied", Closed: "Closed", Approved: "Approved", Quoted: "Quoted",
+    Accepted: "Accepted", Rejected: "Rejected", Issued: "Issued", "Partially Paid": "Partially Paid", Paid: "Paid", Cancelled: "Cancelled" };
   const STATUS_COLOR = { Draft: "#8A8D9C", Sent: "#2F6FD6", Replied: "#2F9E8F", Closed: "#555", Approved: "#2F9E44", Quoted: "#7A4FD6",
     Accepted: "#2F9E44", Rejected: "#D64545", Issued: "#2F6FD6", "Partially Paid": "#E08A1E", Paid: "#2F9E44", Cancelled: "#D64545" };
   const UNITS = ["Nos", "Pcs", "Set", "Lot", "LS", "m", "m²", "m³", "Lm", "kg", "Ton", "Bag", "Pallet", "Load", "Roll", "Box", "Ltr", "Hr", "Day", "Month", "Trip"];
-  const KINDS = { Client: "عميل", Supplier: "مورد", Subcontractor: "مقاول باطن", "Client & Supplier": "عميل ومورد" };
+  const KINDS = { Client: "Client", Supplier: "Supplier", Subcontractor: "Subcontractor", "Client & Supplier": "Client & Supplier" };
   const DEFAULT_SETTINGS = {
     brand: "JSI Design Fit and Supply", legal_name: "JSI DECORATION DESIGN & FIT-OUT EST.",
     arabic_name: "مؤسسة ج اس اي لأعمال تصميم تنفيذ الديكور",
@@ -31,7 +31,7 @@
     mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "1004328871969-8r4260tpa2u925kvqu8keva6plo4svte.apps.googleusercontent.com", suggest_markup: "15",
     profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
-    vat_rate: "5", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
+    vat_rate: "5", cash_limit: "10000", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.",
     terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Authority approvals and fees are excluded unless stated.\n6. Any work outside the above scope will be treated as a variation.",
     terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above.\n3. Kindly quote the invoice number in your payment reference.",
@@ -100,7 +100,7 @@
       items: src.items.map((it) => Object.assign({}, it, src.doc_type === "estimation" && newType !== "estimation"
         ? { rate: Math.round(estimationUnitPrice(src, it) * 100) / 100 } : {})),
     };
-    DB.documents.push(d); save();
+    applyCashRule(d); DB.documents.push(d); save();
     return d.id;
   }
 
@@ -120,8 +120,8 @@
   function closeModal() { $("#modal").classList.remove("open"); }
   window.closeModal = closeModal;
   function confirmBox(msg, onYes) {
-    modal(`<h3>تأكيد</h3><p>${esc(msg)}</p><div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button>
-      <button class="btn danger" id="yes">نعم، احذف</button></div>`);
+    modal(`<h3>Confirm</h3><p>${esc(msg)}</p><div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn danger" id="yes">Yes, delete</button></div>`);
     $("#yes").onclick = () => { closeModal(); onYes(); };
   }
   const go = (h) => { location.hash = h; };
@@ -146,11 +146,11 @@
   }
   async function pdfFor(id, mode) {
     const d = getDoc(id);
-    toast("جاري تجهيز الـ PDF…");
+    toast("Preparing PDF…");
     try {
       const p = await window.JSIPDF.makePdf(d, DB.settings, company(d.company_id));
       await deliverPdf(p, `${d.number}.pdf`, mode);
-    } catch (e) { console.error(e); toast("تعذر إنشاء الملف: " + e.message, true); }
+    } catch (e) { console.error(e); toast("Could not create the file: " + e.message, true); }
   }
   window.pdfFor = pdfFor;
 
@@ -166,19 +166,19 @@
   window.emailDoc = function (id) {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const subject = `${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} ${d.number} – ${st.brand}`;
-    modal(`<h3>📧 إرسال ${TYPE_AR[d.doc_type]} بالإيميل</h3>
-      <small class="muted">من: <bdi dir="ltr">${esc(st.mail_from || st.email)}</bdi></small>
-      <label>إلى (إيميل الشركة)<input id="m_to" type="email" dir="ltr" value="${esc(c.email || "")}" placeholder="name@company.com"></label>
-      <label>نسخة CC (اختياري)<input id="m_cc" type="email" dir="ltr" value="${esc(st.mail_cc || "")}"></label>
-      <label>الموضوع<input id="m_sub" dir="ltr" value="${esc(subject)}"></label>
-      <label>نص الرسالة<textarea id="m_body" rows="8" dir="ltr">${esc(fillTemplate(st.mail_body || "", d, c))}</textarea></label>
-      <small class="muted">${isPhone() ? "هيفتح لك تطبيق الإيميل والـ PDF متلصق في الرسالة. إيميل الشركة هيتنسخ، الصقه في خانة To لو مش موجود." :
-        "هيتنزل ملف الـ PDF وهيفتح برنامج الإيميل والبيانات مكتوبة. اسحب الملف جوه الرسالة وابعت."}</small>
-      <div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="m_send">📤 ${st.google_client_id ? "عن طريق تطبيق الإيميل" : "إرسال"}</button></div>`);
+    modal(`<h3>📧 Email ${TYPE_AR[d.doc_type]}</h3>
+      <small class="muted">From: <bdi dir="ltr">${esc(st.mail_from || st.email)}</bdi></small>
+      <label>To (company email)<input id="m_to" type="email" dir="ltr" value="${esc(c.email || "")}" placeholder="name@company.com"></label>
+      <label>CC (optional)<input id="m_cc" type="email" dir="ltr" value="${esc(st.mail_cc || "")}"></label>
+      <label>Subject<input id="m_sub" dir="ltr" value="${esc(subject)}"></label>
+      <label>Message<textarea id="m_body" rows="8" dir="ltr">${esc(fillTemplate(st.mail_body || "", d, c))}</textarea></label>
+      <small class="muted">${isPhone() ? "Your mail app opens with the PDF attached. The company email is copied: paste it in To if it is missing." :
+        "The PDF downloads and your mail program opens with the details filled in. Drag the file into the message and send."}</small>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="m_send">📤 ${st.google_client_id ? "Via mail app" : "Send"}</button></div>`);
     if (st.google_client_id) {
-      $("#m_send").insertAdjacentHTML("beforebegin", `<button class="btn gold" id="m_direct">✉️ إرسال مباشر من ${esc(st.mail_from)}</button>`);
+      $("#m_send").insertAdjacentHTML("beforebegin", `<button class="btn gold" id="m_direct">✉️ Send directly from ${esc(st.mail_from)}</button>`);
       $("#m_direct").onclick = async () => {
-        const to = $("#m_to").value.trim(); if (!to) return toast("اكتب إيميل الشركة", true);
+        const to = $("#m_to").value.trim(); if (!to) return toast("Enter the company email", true);
         if (!c.email && c.id) { c.email = to; save(); }
         const args = { to, cc: $("#m_cc").value.trim(), subject: $("#m_sub").value, body: $("#m_body").value, docIds: [d.id] };
         if (d.mail) Object.assign(args, { threadId: d.mail.threadId, inReplyTo: d.mail.messageId, references: d.mail.references });
@@ -194,7 +194,7 @@
         const name = `${d.number}.pdf`;
         const file = new File([p.output("blob")], name, { type: "application/pdf" });
         if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
-          if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("إيميل الشركة اتنسخ ✓"); } catch (e) {} }
+          if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("Company email copied ✓"); } catch (e) {} }
           try { await navigator.share({ files: [file], title: sub, text: body }); markSent(d); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
           await deliverPdf(p, name, "download");
@@ -203,12 +203,12 @@
           setTimeout(() => { location.href = `mailto:${encodeURIComponent(to)}?${q.join("&")}`; }, 600);
           markSent(d);
         }
-      } catch (e) { console.error(e); toast("تعذر الإرسال: " + e.message, true); }
+      } catch (e) { console.error(e); toast("Could not send: " + e.message, true); }
     };
   };
   async function sendDocsViaGmail({ to, cc, subject, body, docIds, threadId, inReplyTo, references }) {
     const st = DB.settings;
-    toast("جاري الإرسال…");
+    toast("Sending…");
     try {
       const attachments = [];
       for (const id of docIds || []) {
@@ -218,8 +218,8 @@
       }
       await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to, cc, subject, body, attachments, threadId, inReplyTo, references });
       (docIds || []).forEach((id) => markSent(getDoc(id)));
-      toast("تم الإرسال ✓ من " + st.mail_from);
-    } catch (e) { console.error(e); toast("الإرسال فشل: " + e.message, true); }
+      toast("Sent ✓ from " + st.mail_from);
+    } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); }
   }
 
   // ------------------------------------------------------------------ company profile (WhatsApp / email)
@@ -229,7 +229,7 @@
   async function getProfile() {
     if (!profileBlob) {
       const r = await fetch(PROFILE_FILE);
-      if (!r.ok) throw new Error("ملف البروفايل مش موجود");
+      if (!r.ok) throw new Error("Company profile file not found");
       profileBlob = await r.blob();
     }
     return new File([profileBlob], PROFILE_NAME, { type: "application/pdf" });
@@ -248,20 +248,20 @@
   window.sendProfile = function (cid) {
     const st = DB.settings;
     const cos = [...DB.companies].sort((a, b) => a.name.localeCompare(b.name));
-    modal(`<h3>📘 إرسال بروفايل الشركة</h3>
-      <label>الشركة (اختياري)<select id="p_co"><option value="">— بدون —</option>${cos.map((c) => `<option value="${c.id}" ${+cid === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
-      <div class="grid-f"><label>رقم الواتساب<input id="p_ph" type="tel" dir="ltr" placeholder="+971 50 000 0000"></label>
-      <label>الإيميل<input id="p_to" type="email" dir="ltr" placeholder="name@company.com"></label></div>
-      <label>الموضوع (للإيميل)<input id="p_sub" dir="ltr" value="${esc("Company Profile – " + st.brand)}"></label>
-      <label>نص الرسالة<textarea id="p_body" rows="7" dir="ltr"></textarea></label>
+    modal(`<h3>📘 Send Company Profile</h3>
+      <label>Company (optional)<select id="p_co"><option value="">— None —</option>${cos.map((c) => `<option value="${c.id}" ${+cid === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      <div class="grid-f"><label>WhatsApp number<input id="p_ph" type="tel" dir="ltr" placeholder="+971 50 000 0000"></label>
+      <label>Email<input id="p_to" type="email" dir="ltr" placeholder="name@company.com"></label></div>
+      <label>Subject (email)<input id="p_sub" dir="ltr" value="${esc("Company Profile – " + st.brand)}"></label>
+      <label>Message<textarea id="p_body" rows="7" dir="ltr"></textarea></label>
       <div class="wrap">
-        <button class="btn wa" id="p_wa_file">🟢 واتساب (ملف PDF)</button>
-        <button class="btn wa-ghost" id="p_wa_link">🟢 واتساب (رابط)</button>
-        ${st.google_client_id ? `<button class="btn gold" id="p_gmail">✉️ إيميل مباشر من ${esc(st.mail_from)}</button>` : ""}
-        <button class="btn navy" id="p_mail">📧 تطبيق الإيميل</button>
-        <button class="btn ghost" onclick="viewProfile()">👁️ عرض</button></div>
-      <small class="muted">«ملف PDF» بيفتح المشاركة وتختار واتساب ثم الشخص. «رابط» بيفتح محادثة الرقم على طول (موبايل أو WhatsApp Web) ومعاها رابط تحميل البروفايل.</small>
-      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+        <button class="btn wa" id="p_wa_file">🟢 WhatsApp (PDF file)</button>
+        <button class="btn wa-ghost" id="p_wa_link">🟢 WhatsApp (link)</button>
+        ${st.google_client_id ? `<button class="btn gold" id="p_gmail">✉️ Email directly from ${esc(st.mail_from)}</button>` : ""}
+        <button class="btn navy" id="p_mail">📧 Mail app</button>
+        <button class="btn ghost" onclick="viewProfile()">👁️ View</button></div>
+      <small class="muted">"PDF file" opens the share sheet: pick WhatsApp, then the contact. "Link" opens a chat with the number directly (phone or WhatsApp Web) with a download link to the profile.</small>
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
     const fill = () => {
       const c = company($("#p_co").value) || {};
       $("#p_ph").value = c.phone || ""; $("#p_to").value = c.email || ""; $("#p_body").value = profileText(c);
@@ -276,7 +276,7 @@
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try { await navigator.share({ files: [file], text }); note("WhatsApp"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
-          toast("المتصفح ده مبيبعتش ملفات للواتساب، هبعت رابط بدل كده");
+          toast("This browser cannot share files to WhatsApp, sending a link instead");
           $("#p_wa_link").click();
         }
       } catch (e) { toast(e.message, true); }
@@ -289,15 +289,15 @@
       window.open(url, "_blank"); note("WhatsApp"); closeModal();
     };
     if ($("#p_gmail")) $("#p_gmail").onclick = async () => {
-      const to = $("#p_to").value.trim(); if (!to) return toast("اكتب الإيميل", true);
+      const to = $("#p_to").value.trim(); if (!to) return toast("Enter the email", true);
       remember("email", to);
       const args = { to, cc: st.mail_cc || "", subject: $("#p_sub").value, body: $("#p_body").value };
-      closeModal(); toast("جاري الإرسال…");
+      closeModal(); toast("Sending…");
       try {
         const f = await getProfile();
         await window.JSIGmail.send(st.google_client_id, Object.assign({ from: `${st.brand} <${st.mail_from}>`, attachments: [{ name: PROFILE_NAME, blob: f }] }, args));
-        note("email"); toast("تم إرسال البروفايل ✓");
-      } catch (e) { console.error(e); toast("الإرسال فشل: " + e.message, true); }
+        note("email"); toast("Profile sent ✓");
+      } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); }
     };
     $("#p_mail").onclick = async () => {
       const to = $("#p_to").value.trim(), sub = $("#p_sub").value, body = $("#p_body").value;
@@ -305,7 +305,7 @@
       try {
         const file = await getProfile();
         if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
-          if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("الإيميل اتنسخ ✓"); } catch (e) {} }
+          if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("Email copied ✓"); } catch (e) {} }
           try { await navigator.share({ files: [file], title: sub, text: body }); note("email"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
           const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\nCompany profile (PDF): " + profileUrl())}`];
@@ -321,27 +321,27 @@
   function inboxScreen() {
     const st = DB.settings;
     if (!st.google_client_id) {
-      return banner("الإيميل", st.mail_from) + `<div class="pad narrow"><div class="card">
-        <h3>ربط إيميل ${esc(st.mail_from)}</h3>
-        <p>عشان البرنامج يقرا الإيميلات ويرد عليها بالمرفقات، محتاج «Google Client ID» مرة واحدة بس. اتبع الخطوات اللي بعتهالك، وحط الكود في الإعدادات.</p>
-        <button class="btn navy" onclick="go('#/settings')">⚙️ فتح الإعدادات</button></div></div>`;
+      return banner("Email", st.mail_from) + `<div class="pad narrow"><div class="card">
+        <h3>Connect ${esc(st.mail_from)}</h3>
+        <p>To read emails and reply with attachments, the app needs a Google Client ID once. Add it in Settings.</p>
+        <button class="btn navy" onclick="go('#/settings')">⚙️ Open Settings</button></div></div>`;
     }
-    const filters = [["in:inbox", "الوارد"], ["in:inbox is:unread", "غير مقروء"], ["in:inbox has:attachment", "فيها مرفقات"], ["in:sent", "المُرسل"]];
+    const filters = [["in:inbox", "Inbox"], ["in:inbox is:unread", "Unread"], ["in:inbox has:attachment", "Attachments"], ["in:sent", "Sent"]];
     let body;
-    if (MAIL.loading) body = `<div class="card empty">⏳ جاري التحميل…</div>`;
-    else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">حاول تاني</button></div>`;
-    else if (!MAIL.list) body = `<div class="card empty">📥<br>اضغط «تسجيل الدخول وتحديث» عشان تشوف الإيميلات<br><button class="btn gold" onclick="loadInbox()">🔐 تسجيل الدخول بجوجل</button></div>`;
+    if (MAIL.loading) body = `<div class="card empty">⏳ Loading…</div>`;
+    else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">Try again</button></div>`;
+    else if (!MAIL.list) body = `<div class="card empty">📥<br>Sign in to see your emails<br><button class="btn gold" onclick="loadInbox()">🔐 Sign in with Google</button></div>`;
     else body = MAIL.list.map((m) => {
       const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
       return `<div class="card mail ${m.unread ? "unread" : ""}" onclick="go('#/mail/${m.id}')">
         <div class="row nomb"><b class="grow ell">${esc(known ? known.name : m.from.name || m.from.email)}</b><small>${ltr(m.date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }))}</small></div>
-        <div class="ell">${esc(m.subject || "(بدون موضوع)")}</div><small class="ell">${esc(m.snippet)}</small>
-        ${known ? `<span class="chip" style="--c:#2F9E44">مسجلة</span>` : ""}</div>`;
-    }).join("") || `<div class="card empty">مفيش رسائل</div>`;
-    return banner("الإيميل", st.mail_from) + `<div class="pad">
+        <div class="ell">${esc(m.subject || "(no subject)")}</div><small class="ell">${esc(m.snippet)}</small>
+        ${known ? `<span class="chip" style="--c:#2F9E44">Registered</span>` : ""}</div>`;
+    }).join("") || `<div class="card empty">No messages</div>`;
+    return banner("Email", st.mail_from) + `<div class="pad">
       <div class="tabs4">${filters.map(([q, l]) => `<button class="tab ${q === MAIL.query ? "on" : ""}" onclick="setMailQuery('${q}')">${l}</button>`).join("")}</div>
-      <div class="row"><input class="search grow" id="mailq" placeholder="🔍 بحث في الإيميلات (مثال: inquiry أو quotation)" onkeydown="if(event.key==='Enter')searchMail(this.value)">
-        <button class="btn gold" onclick="loadInbox()">🔄 تحديث</button></div>
+      <div class="row"><input class="search grow" id="mailq" placeholder="🔍 Search emails (e.g. inquiry or quotation)" onkeydown="if(event.key==='Enter')searchMail(this.value)">
+        <button class="btn gold" onclick="loadInbox()">🔄 Refresh</button></div>
       <div class="list grid-docs">${body}</div></div>`;
   }
   window.setMailQuery = (q) => { MAIL.query = q; loadInbox(); };
@@ -357,20 +357,20 @@
     const m = MSG[id];
     if (!m) {
       window.JSIGmail.getMessage(DB.settings.google_client_id, id).then((x) => { MSG[id] = x; render(); }).catch((e) => toast(e.message, true));
-      return `<div class="pad"><div class="card empty">⏳ جاري فتح الرسالة…</div></div>`;
+      return `<div class="pad"><div class="card empty">⏳ Opening message…</div></div>`;
     }
     const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
     const linked = DB.documents.filter((d) => d.mail && d.mail.threadId === m.threadId);
     return `<div class="pad narrow">
-      <div class="card"><small class="muted">من</small><div><b>${esc(m.from.name)}</b> ${ltr("<" + m.from.email + ">")}</div>
+      <div class="card"><small class="muted">From</small><div><b>${esc(m.from.name)}</b> ${ltr("<" + m.from.email + ">")}</div>
         <small class="muted">${ltr(m.date.toLocaleString("en-GB"))}</small><h3>${esc(m.subject)}</h3>
         <div class="mailbody" dir="auto">${esc(m.body).replace(/\n/g, "<br>")}</div>
         ${m.attachments.length ? `<div class="wrap">${m.attachments.map((a, i) => `<button class="btn ghost" onclick="openAtt('${id}',${i})">📎 ${esc(a.name)}</button>`).join("")}</div>` : ""}</div>
-      <div class="card">${known ? `🏢 الشركة مسجلة: <b>${esc(known.name)}</b>` : `<div class="row nomb"><span class="grow">الراسل مش متسجل في سجل الشركات</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ تسجيل الشركة</button></div>`}</div>
+      <div class="card">${known ? `🏢 Registered company: <b>${esc(known.name)}</b>` : `<div class="row nomb"><span class="grow">Sender is not in the company registry</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ Register company</button></div>`}</div>
       <div class="actions">
-        <button class="btn navy" onclick="replyModal('${id}')">↩️ رد بمرفق (عرض سعر / فاتورة / أي مستند)</button>
-        <button class="btn ghost" onclick="docFromMail('${id}')">📝 اعمل مستند من الإيميل ده</button></div>
-      ${linked.length ? `<h3>مستندات مرتبطة بالإيميل ده</h3><div class="list">${linked.map((d) => docCard(d, true)).join("")}</div>` : ""}</div>`;
+        <button class="btn navy" onclick="replyModal('${id}')">↩️ Reply with attachment (quotation / invoice / any document)</button>
+        <button class="btn ghost" onclick="docFromMail('${id}')">📝 Create document from this email</button></div>
+      ${linked.length ? `<h3>Documents linked to this email</h3><div class="list">${linked.map((d) => docCard(d, true)).join("")}</div>` : ""}</div>`;
   }
   window.openAtt = async (id, i) => {
     const m = MSG[id], a = m.attachments[i];
@@ -388,11 +388,11 @@
     }
     return c;
   }
-  window.companyFromMail = (id) => { const c = ensureCompanyFromMail(MSG[id]); toast("تم تسجيل الشركة، راجع بياناتها"); go("#/company/" + c.id); };
+  window.companyFromMail = (id) => { const c = ensureCompanyFromMail(MSG[id]); toast("Company registered, please review its details"); go("#/company/" + c.id); };
   window.docFromMail = (id) => {
-    modal(`<h3>مستند جديد من الإيميل</h3>${["supply", "contracting"].map((dept) => `<p><b>قسم ${DEPT_AR[dept]}</b></p><div class="wrap">${TYPES.map((t) =>
+    modal(`<h3>New document from email</h3>${["supply", "contracting"].map((dept) => `<p><b>${DEPT_AR[dept]} Department</b></p><div class="wrap">${TYPES.map((t) =>
       `<button class="btn ghost" onclick="closeModal();makeDocFromMail('${id}','${dept}','${t}')">${TYPE_ICON[t]} ${TYPE_AR[t]}</button>`).join("")}</div>`).join("")}
-      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
   };
   window.makeDocFromMail = (id, dept, type) => {
     const m = MSG[id], c = ensureCompanyFromMail(m);
@@ -405,7 +405,7 @@
     let priced = 0;
     if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
     DB.documents.push(d); save();
-    toast(d.items.length ? `لقيت ${d.items.length} بند في الإيميل${priced ? ` وسعّرت ${priced} منهم من القائمة` : ""} – راجعهم` : `تم إنشاء ${TYPE_AR[type]}، ضيف البنود`);
+    toast(d.items.length ? `Found ${d.items.length} items in the email${priced ? `, ${priced} priced from the list` : ""}. Please review.` : `${TYPE_AR[type]} created, add the items`);
     go("#/edit/" + d.id);
   };
   window.replyModal = (id) => {
@@ -415,10 +415,10 @@
       .concat(DB.documents.filter((d) => !(c && d.company_id === c.id)).sort((a, b) => b.id - a.id).slice(0, 15))
       .filter((d, i, arr) => arr.indexOf(d) === i);
     const subj = /^re:/i.test(m.subject) ? m.subject : "Re: " + m.subject;
-    modal(`<h3>↩️ رد على ${esc(m.from.name || m.from.email)}</h3>
-      <label>إلى<input id="r_to" dir="ltr" value="${esc(m.from.email)}"></label>
-      <label>الموضوع<input id="r_sub" dir="ltr" value="${esc(subj)}"></label>
-      <label>الرسالة<textarea id="r_body" rows="7" dir="ltr">Dear ${esc(m.from.name || "Sir / Madam")},
+    modal(`<h3>↩️ Reply to ${esc(m.from.name || m.from.email)}</h3>
+      <label>To<input id="r_to" dir="ltr" value="${esc(m.from.email)}"></label>
+      <label>Subject<input id="r_sub" dir="ltr" value="${esc(subj)}"></label>
+      <label>Message<textarea id="r_body" rows="7" dir="ltr">Dear ${esc(m.from.name || "Sir / Madam")},
 
 Thank you for your email. Please find attached our documents as requested.
 
@@ -426,10 +426,10 @@ Best regards,
 ${esc(st.signatory)}
 ${esc(st.brand)}
 Tel: ${esc(st.phone)}</textarea></label>
-      <p><b>المرفقات (اختار مستند أو أكتر):</b></p>
+      <p><b>Attachments (pick one or more documents):</b></p>
       <div class="pick">${docs.map((d) => `<label class="pickrow"><input type="checkbox" value="${d.id}" ${d.mail && d.mail.threadId === m.threadId ? "checked" : ""}>
-        <span>${TYPE_ICON[d.doc_type]} ${ltr(d.number)} – ${esc((company(d.company_id) || {}).name || "")}</span></label>`).join("") || '<small class="muted">مفيش مستندات لسه. اعمل عرض سعر الأول من «اعمل مستند من الإيميل ده».</small>'}</div>
-      <div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="r_send">📤 إرسال الرد</button></div>`);
+        <span>${TYPE_ICON[d.doc_type]} ${ltr(d.number)} – ${esc((company(d.company_id) || {}).name || "")}</span></label>`).join("") || '<small class="muted">No documents yet. Create a quotation first with "Create document from this email".</small>'}</div>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="r_send">📤 Send reply</button></div>`);
     $("#r_send").onclick = async () => {
       const ids = [...document.querySelectorAll(".pick input:checked")].map((x) => +x.value);
       const args = { to: $("#r_to").value.trim(), subject: $("#r_sub").value, body: $("#r_body").value, docIds: ids, threadId: m.threadId, inReplyTo: m.messageId, references: m.references };
@@ -446,7 +446,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const c = company(d.company_id), tt = computeTotals(d);
     return `<div class="card doc" onclick="go('#/doc/${d.id}')">
       <div class="doc-top"><div class="ic">${TYPE_ICON[d.doc_type]}</div>
-        <div class="grow"><b class="ell">${esc(c ? c.name : "— بدون شركة —")}</b><small>${ltr(d.number)}</small></div>${statusChip(d.status)}</div>
+        <div class="grow"><b class="ell">${esc(c ? c.name : "— No company —")}</b><small>${ltr(d.number)}</small></div>${statusChip(d.status)}</div>
       <div class="doc-bot"><small class="grow ell">📅 ${ltr(d.date)}${showDept ? ` • ${DEPT_AR[d.dept]} / ${TYPE_AR[d.doc_type]}` : ""}${d.project ? " • " + esc(d.project) : ""}</small>
         ${d.doc_type === "inquiry" ? "" : `<b class="amt">${ltr("AED " + money(tt.grand))}</b>`}</div></div>`;
   }
@@ -462,28 +462,28 @@ Tel: ${esc(st.phone)}</textarea></label>
       const openQ = docs.filter((d) => d.doc_type === "quotation" && ["Draft", "Sent"].includes(d.status)).reduce((s, d) => s + computeTotals(d).grand, 0);
       outstandingAll += outst;
       return `<div class="card">
-        <div class="row"><h3 class="grow">${dept === "supply" ? "🚚" : "🛠️"} قسم ${DEPT_AR[dept]}</h3><button class="btn text" onclick="go('#/dept/${dept}')">فتح ‹</button></div>
+        <div class="row"><h3 class="grow">${dept === "supply" ? "🚚" : "🛠️"} ${DEPT_AR[dept]} Department</h3><button class="btn text" onclick="go('#/dept/${dept}')">Open ›</button></div>
         <div class="mini4">${TYPES.map((t) => `<div class="mini" onclick="go('#/dept/${dept}/${t}')"><span>${TYPE_ICON[t]}</span><b>${docs.filter((d) => d.doc_type === t).length}</b><small>${TYPE_AR[t]}</small></div>`).join("")}</div>
-        <div class="kv"><span>فواتير هذا العام</span><b>${ltr("AED " + money(invYear))}</b></div>
-        <div class="kv"><span>مستحقات غير محصلة</span><b class="red">${ltr("AED " + money(outst))}</b></div>
-        <div class="kv"><span>عروض أسعار مفتوحة</span><b class="blue">${ltr("AED " + money(openQ))}</b></div></div>`;
+        <div class="kv"><span>Invoiced this year</span><b>${ltr("AED " + money(invYear))}</b></div>
+        <div class="kv"><span>Outstanding receivables</span><b class="red">${ltr("AED " + money(outst))}</b></div>
+        <div class="kv"><span>Open quotations</span><b class="blue">${ltr("AED " + money(openQ))}</b></div></div>`;
     };
     const s = block("supply"), c = block("contracting");
     const recent = [...DB.documents].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id) || b.id - a.id).slice(0, 8);
-    return banner(DB.settings.brand, "إدارة التوريد والمقاولات") + `<div class="pad">
+    return banner(DB.settings.brand, "Supply & Contracting Management") + `<div class="pad">
       <div class="grid2">
-        <div class="card stat"><small>🏢 الشركات المسجلة</small><b>${DB.companies.length}</b></div>
-        <div class="card stat"><small>💰 إجمالي المستحقات</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
+        <div class="card stat"><small>🏢 Registered companies</small><b>${DB.companies.length}</b></div>
+        <div class="card stat"><small>💰 Total outstanding</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
       <div class="grid2-lg">${s}${c}</div>
-      <div class="card row nomb link" onclick="sendProfile()"><span class="grow">📘 إرسال بروفايل الشركة</span><b>واتساب / إيميل ‹</b></div>
-      <div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 قائمة الأسعار المرجعية</span><b>${P().count() ? P().count() + " صنف" : "ارفع ملف الإكسيل ‹"}</b></div>
-      <div class="row"><h3 class="grow">آخر المستندات</h3><button class="btn gold" onclick="newDocModal()">＋ مستند جديد</button></div>
-      <div class="list">${recent.map((d) => docCard(d, true)).join("") || `<div class="card empty">لسه مفيش مستندات. ابدأ بتسجيل شركة، وبعدين اعمل أول عرض سعر.</div>`}</div></div>`;
+      <div class="card row nomb link" onclick="sendProfile()"><span class="grow">📘 Send company profile</span><b>WhatsApp / Email ›</b></div>
+      <div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 Reference price list</span><b>${P().count() ? P().count() + " items" : "Upload Excel file ›"}</b></div>
+      <div class="row"><h3 class="grow">Recent documents</h3><button class="btn gold" onclick="newDocModal()">＋ New document</button></div>
+      <div class="list">${recent.map((d) => docCard(d, true)).join("") || `<div class="card empty">No documents yet. Start by registering a company, then create your first quotation.</div>`}</div></div>`;
   }
   window.newDocModal = function () {
-    modal(`<h3>مستند جديد</h3>${["supply", "contracting"].map((dept) => `<p><b>قسم ${DEPT_AR[dept]}</b></p><div class="wrap">${TYPES.map((t) =>
+    modal(`<h3>New document</h3>${["supply", "contracting"].map((dept) => `<p><b>${DEPT_AR[dept]} Department</b></p><div class="wrap">${TYPES.map((t) =>
       `<button class="btn ghost" onclick="closeModal();go('#/new/${dept}/${t}')">${TYPE_ICON[t]} ${TYPE_AR[t]}</button>`).join("")}</div>`).join("")}
-      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
   };
 
   const listSearch = { supply: "", contracting: "", companies: "" };
@@ -496,12 +496,12 @@ Tel: ${esc(st.phone)}</textarea></label>
       return [d.number, c && c.name, d.project, d.subject].some((x) => (x || "").toLowerCase().includes(q));
     }).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     const total = docs.reduce((s, d) => s + computeTotals(d).grand, 0);
-    return banner("قسم " + DEPT_AR[dept], `${DEPT_AR[dept]} • ${TYPE_PL[type]}`) + `<div class="pad">
+    return banner(DEPT_AR[dept] + " Department", `${DEPT_AR[dept]} • ${TYPE_PL[type]}`) + `<div class="pad">
       <div class="tabs4">${TYPES.map((t) => `<button class="tab ${t === type ? "on" : ""}" onclick="go('#/dept/${dept}/${t}')"><span>${TYPE_ICON[t]}</span>${TYPE_AR[t]}</button>`).join("")}</div>
-      <div class="row"><input class="search grow" placeholder="🔍 بحث (رقم / شركة / مشروع)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
-        <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ ${TYPE_AR[type]} جديد</button></div>
-      <small class="muted">${docs.length} مستند${type !== "inquiry" ? ` • الإجمالي ${ltr("AED " + money(total))}` : ""}</small>
-      <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>لا توجد ${TYPE_PL[type]} بعد</div>`}</div></div>`;
+      <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
+        <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${TYPE_AR[type]}</button></div>
+      <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
+      <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
   }
   window.searchDocs = function (dept, v) {
     listSearch[dept] = v; const pos = v.length; render._keep = true; render(); render._keep = false;
@@ -515,45 +515,45 @@ Tel: ${esc(st.phone)}</textarea></label>
     const targets = { inquiry: ["estimation", "quotation"], estimation: ["quotation"], quotation: ["invoice"], invoice: [] }[t];
     const items = d.items.map((it, i) => {
       let right = "", sub = `${it.qty} ${it.unit}`;
-      if (t === "estimation") right = "تكلفة " + money((+it.material + +it.labour) * it.qty);
+      if (t === "estimation") right = "Cost " + money((+it.material + +it.labour) * it.qty);
       else if (t !== "inquiry") { right = money(it.qty * it.rate); sub += ` × ${money(it.rate)}`; }
       return `<div class="item"><b class="gold">${i + 1}</b><div class="grow"><div>${esc(it.description)}</div><small>${ltr(sub)}</small></div><b>${right}</b></div>`;
     }).join("");
     let totals = "";
     if (t !== "inquiry") {
-      const rows = t === "estimation" ? [["التكلفة المباشرة", tt.cost], [`مصاريف عامة ${+d.overhead_pct}%`, tt.overhead], [`ربح ${+d.profit_pct}%`, tt.profit], ["سعر البيع", tt.subtotal]]
-        : [["الإجمالي قبل الضريبة", tt.subtotal]];
-      if (tt.discount) rows.push(["خصم", -tt.discount]);
-      rows.push([`ضريبة القيمة المضافة ${+d.vat_rate}%`, tt.vat]);
+      const rows = t === "estimation" ? [["Direct cost", tt.cost], [`Overhead ${+d.overhead_pct}%`, tt.overhead], [`Profit ${+d.profit_pct}%`, tt.profit], ["Selling price", tt.subtotal]]
+        : [["Subtotal (excl. VAT)", tt.subtotal]];
+      if (tt.discount) rows.push(["Discount", -tt.discount]);
+      rows.push([`VAT ${+d.vat_rate}%`, tt.vat]);
       totals = `<div class="card">${rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${money(v)}</b></div>`).join("")}
-        <div class="grand"><span>الإجمالي شامل الضريبة</span><b>${ltr("AED " + money(tt.grand))}</b></div>
-        ${t === "estimation" ? `<small class="muted">هامش الربح على سعر البيع: ${tt.margin_pct.toFixed(1)}%</small>` : ""}</div>`;
+        <div class="grand"><span>Grand total (incl. VAT)</span><b>${ltr("AED " + money(tt.grand))}</b></div>
+        ${t === "estimation" ? `<small class="muted">Margin on selling price: ${tt.margin_pct.toFixed(1)}%</small>` : ""}</div>`;
     }
     return `<div class="pad narrow">
       <div class="card"><div class="row"><small class="gold grow">${TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
         <h2>${ltr(d.number)}</h2>
-        ${kv("الشركة", c && c.name)}${kv("التاريخ", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("المشروع", d.project)}${kv("الموضوع", d.subject)}${kv("المرجع", d.reference)}</div>
+        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}</div>
       <div class="actions">
-        <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 مشاركة PDF</button>
-        <button class="btn navy" onclick="emailDoc(${d.id})">📧 إرسال بالإيميل</button>
-        <button class="btn ghost" onclick="pdfFor(${d.id},'view')">👁️ عرض PDF</button>
-        <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ تعديل</button>
-        ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 تحويل إلى ${TYPE_AR[nt]}</button>`).join("")}
+        <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 Share PDF</button>
+        <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
+        <button class="btn ghost" onclick="pdfFor(${d.id},'view')">👁️ View PDF</button>
+        <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
+        ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 Convert to ${TYPE_AR[nt]}</button>`).join("")}
       </div>
-      <div class="row"><label class="grow">الحالة <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
-        <button class="btn ghost" onclick="dupDoc(${d.id})">📄 نسخ</button><button class="btn danger-ghost" onclick="delDoc(${d.id})">🗑️ حذف</button></div>
-      <h3>البنود (${d.items.length})</h3><div class="card">${items || '<small class="muted">لا توجد بنود</small>'}</div>
+      <div class="row"><label class="grow">Status <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
+        <button class="btn ghost" onclick="dupDoc(${d.id})">📄 Duplicate</button><button class="btn danger-ghost" onclick="delDoc(${d.id})">🗑️ Delete</button></div>
+      <h3>Items (${d.items.length})</h3><div class="card">${items || '<small class="muted">No items</small>'}</div>
       ${totals}${d.notes ? `<div class="card"><small class="muted">${esc(d.notes)}</small></div>` : ""}</div>`;
   }
-  window.convertDoc = (id, nt) => { const nid = convert(id, nt); toast(`تم إنشاء ${TYPE_AR[nt]} ${getDoc(nid).number}`); go("#/edit/" + nid); };
-  window.setStatus = (id, s) => { const d = getDoc(id); d.status = s; if (d.doc_type === "invoice" && s === "Paid") d.paid_amount = Math.round(computeTotals(d).grand * 100) / 100; save(); toast("تم تحديث الحالة"); render(); };
+  window.convertDoc = (id, nt) => { const nid = convert(id, nt); toast(`${TYPE_AR[nt]} ${getDoc(nid).number} created`); go("#/edit/" + nid); };
+  window.setStatus = (id, s) => { const d = getDoc(id); d.status = s; if (d.doc_type === "invoice" && s === "Paid") d.paid_amount = Math.round(computeTotals(d).grand * 100) / 100; save(); toast("Status updated"); render(); };
   window.dupDoc = (id) => {
     const s = getDoc(id); const d = JSON.parse(JSON.stringify(s));
     Object.assign(d, { id: newId(), number: nextNumber(s.dept, s.doc_type), date: today(), status: "Draft", paid_amount: 0, parent_id: null });
-    DB.documents.push(d); save(); toast("تم إنشاء نسخة"); go("#/edit/" + d.id);
+    DB.documents.push(d); save(); toast("Copy created"); go("#/edit/" + d.id);
   };
-  window.delDoc = (id) => confirmBox("هل تريد حذف المستند " + getDoc(id).number + "؟", () => {
-    DB.documents = DB.documents.filter((d) => d.id !== id); save(); toast("تم الحذف"); history.back();
+  window.delDoc = (id) => confirmBox("Delete document " + getDoc(id).number + "?", () => {
+    DB.documents = DB.documents.filter((d) => d.id !== id); save(); toast("Deleted"); history.back();
   });
 
   // ---------------- editor
@@ -572,28 +572,28 @@ Tel: ${esc(st.phone)}</textarea></label>
     const opts = DB.companies.slice().sort((a, b) => a.name.localeCompare(b.name)).map((c) => `<option value="${c.id}" ${c.id === d.company_id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     let money_ = "";
     if (t !== "inquiry") {
-      money_ = `<h3>الحسابات</h3><div class="card"><div class="grid-f">
-        ${t === "estimation" ? f("overhead_pct", "مصاريف عامة %", 'inputmode="decimal" dir="ltr"') + f("profit_pct", "نسبة الربح %", 'inputmode="decimal" dir="ltr"') : ""}
-        ${f("discount", "خصم (AED)", 'inputmode="decimal" dir="ltr"')}${f("vat_rate", "الضريبة %", 'inputmode="decimal" dir="ltr"')}
-        ${t === "invoice" ? f("paid_amount", "المبلغ المدفوع", 'inputmode="decimal" dir="ltr"') : ""}</div><div id="totals"></div></div>`;
+      money_ = `<h3>Totals</h3><div class="card"><div class="grid-f">
+        ${t === "estimation" ? f("overhead_pct", "Overhead %", 'inputmode="decimal" dir="ltr"') + f("profit_pct", "Profit %", 'inputmode="decimal" dir="ltr"') : ""}
+        ${f("discount", "Discount (AED)", 'inputmode="decimal" dir="ltr"')}${f("vat_rate", "VAT %", 'inputmode="decimal" dir="ltr"')}
+        ${t === "invoice" ? f("paid_amount", "Amount paid", 'inputmode="decimal" dir="ltr"') : ""}</div><div id="totals"></div></div>`;
     }
     return `<div class="pad narrow" id="editor">
-      <div class="card"><h3>${TYPE_ICON[t]} ${TYPE_AR[t]} – قسم ${DEPT_AR[d.dept]}</h3>
-        <div class="row"><label class="grow">${t === "inquiry" ? "الشركة / المورد" : "الشركة / العميل"} *
-          <select data-k="company_id"><option value="">— اختار الشركة —</option>${opts}</select></label>
-          <button class="btn ghost sq" onclick="quickCompany()" title="شركة جديدة">＋🏢</button></div>
-        <div class="grid-f">${f("attention", "عناية (Attn)")}${f("number", "رقم المستند", 'dir="ltr"')}
-          ${f("date", "التاريخ", 'type="date"')}${f("due_date", DUE_AR[t], 'type="date"')}
-          ${f("project", "المشروع")}${f("reference", "المرجع (LPO / رقم عرض)")}</div>
-        ${f("subject", "الموضوع")}
-        <label>الحالة<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
-      <div class="row"><h3 class="grow">البنود</h3><button class="btn ghost" onclick="suggestAll()">💡 تسعير من القائمة</button><button class="btn gold" onclick="addItem()">＋ إضافة بند</button></div>
+      <div class="card"><h3>${TYPE_ICON[t]} ${TYPE_AR[t]} – ${DEPT_AR[d.dept]} Department</h3>
+        <div class="row"><label class="grow">${t === "inquiry" ? "Company / Supplier" : "Company / Client"} *
+          <select data-k="company_id"><option value="">— Select company —</option>${opts}</select></label>
+          <button class="btn ghost sq" onclick="quickCompany()" title="New company">＋🏢</button></div>
+        <div class="grid-f">${f("attention", "Attention (Attn)")}${f("number", "Document No.", 'dir="ltr"')}
+          ${f("date", "Date", 'type="date"')}${f("due_date", DUE_AR[t], 'type="date"')}
+          ${f("project", "Project")}${f("reference", "Reference (LPO / quote no.)")}</div>
+        ${f("subject", "Subject")}
+        <label>Status<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
+      <div class="row"><h3 class="grow">Items</h3><button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
       <div id="items"></div>
       ${money_}
-      <h3>ملاحظات وشروط</h3><div class="card">
-        <label>ملاحظات (تظهر في الـ PDF)<textarea data-k="notes" rows="2">${esc(d.notes)}</textarea></label>
-        <label>${t === "inquiry" ? "تعليمات للمورد" : "الشروط والأحكام"}<textarea data-k="terms" rows="5" dir="ltr">${esc(d.terms)}</textarea></label></div>
-      <div class="savebar"><button class="btn ghost" onclick="history.back()">إلغاء</button><button class="btn navy big" onclick="saveDraft()">💾 حفظ المستند</button></div></div>`;
+      <h3>Notes & Terms</h3><div class="card">
+        <label>Notes (shown on the PDF)<textarea data-k="notes" rows="2">${esc(d.notes)}</textarea></label>
+        <label>${t === "inquiry" ? "Instructions to supplier" : "Terms & Conditions"}<textarea data-k="terms" rows="5" dir="ltr">${esc(d.terms)}</textarea></label></div>
+      <div class="savebar"><button class="btn ghost" onclick="history.back()">Cancel</button><button class="btn gold big" onclick="saveDraft('email')">📧 Save & Email</button><button class="btn navy big" onclick="saveDraft()">💾 Save Document</button></div></div>`;
   }
   function editorMount() {
     const ed = $("#editor"); if (!ed) return;
@@ -609,20 +609,20 @@ Tel: ${esc(st.phone)}</textarea></label>
   }
   function renderItems() {
     const t = draft.doc_type, box = $("#items");
-    const [a, b] = draft.dept === "supply" ? ["سعر الشراء/وحدة", "نقل/وحدة"] : ["مواد/وحدة", "عمالة/وحدة"];
+    const [a, b] = draft.dept === "supply" ? ["Purchase/unit", "Transport/unit"] : ["Material/unit", "Labour/unit"];
     box.innerHTML = draft.items.map((it, i) => {
       let amt = "";
       if (t === "estimation") amt = money(it.qty * ((+it.material || 0) + (+it.labour || 0)));
       else if (t !== "inquiry") amt = money(it.qty * it.rate);
       const n = (k, label) => `<label class="sm">${label}<input inputmode="decimal" dir="ltr" data-i="${i}" data-f="${k}" value="${it[k] || 0}"></label>`;
       return `<div class="card item-ed"><div class="item-no">${i + 1}</div>
-        <label class="desc">الوصف<textarea rows="2" data-i="${i}" data-f="description" placeholder="مثال: Hollow block 20 cm">${esc(it.description)}</textarea></label>
-        <label class="sm">الوحدة<input list="units" dir="ltr" data-i="${i}" data-f="unit" value="${esc(it.unit)}"></label>
-        ${n("qty", "الكمية")}
-        ${t === "estimation" ? n("material", a) + n("labour", b) : t !== "inquiry" ? n("rate", "سعر الوحدة") : ""}
-        <div class="item-amt"><b id="amt${i}">${amt}</b><span class="row nomb"><button class="btn ghost sq" title="أسعار مقترحة" onclick="suggestModal(${i})">💡</button><button class="btn danger-ghost sq" onclick="delItem(${i})">🗑️</button></span></div>
+        <label class="desc">Description<textarea rows="2" data-i="${i}" data-f="description" placeholder="e.g. Hollow block 20 cm">${esc(it.description)}</textarea></label>
+        <label class="sm">Unit<input list="units" dir="ltr" data-i="${i}" data-f="unit" value="${esc(it.unit)}"></label>
+        ${n("qty", "Qty")}
+        ${t === "estimation" ? n("material", a) + n("labour", b) : t !== "inquiry" ? n("rate", "Unit price") : ""}
+        <div class="item-amt"><b id="amt${i}">${amt}</b><span class="row nomb"><button class="btn ghost sq" title="Suggested prices" onclick="suggestModal(${i})">💡</button><button class="btn danger-ghost sq" onclick="delItem(${i})">🗑️</button></span></div>
         <div class="hint" id="hint${i}">${hintHtml(it)}</div></div>`;
-    }).join("") || `<div class="card empty">لا توجد بنود بعد – اضغط «إضافة بند»</div>`;
+    }).join("") || `<div class="card empty">No items yet. Tap "Add item"</div>`;
     box.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("input", () => {
       const it = draft.items[+el.dataset.i], k = el.dataset.f;
       it[k] = ["description", "unit"].includes(k) ? el.value : num(el.value);
@@ -634,95 +634,121 @@ Tel: ${esc(st.phone)}</textarea></label>
     renderTotals();
   }
   function hintHtml(it) {
-    if (it.ref) return `📒 مرجع: ${ltr(money(it.ref.p) + " AED")} من ${esc(it.ref.s)}${it.ref.lpo ? " (LPO " + esc(it.ref.lpo) + ")" : ""}`;
+    if (it.ref) return `📒 Reference: ${ltr(money(it.ref.p) + " AED")} from ${esc(it.ref.s)}${it.ref.lpo ? " (LPO " + esc(it.ref.lpo) + ")" : ""}`;
     if (!P() || !P().count() || !(it.description || "").trim()) return "";
     const r = P().suggest(it.description, 1)[0];
-    return r && r.score >= 0.3 ? `💡 أقرب صنف: ${esc(r.e.d.slice(0, 60))} – ${ltr(money(r.e.p) + " AED/" + r.e.u)}` : "";
+    return r && r.score >= 0.3 ? `💡 Closest item: ${esc(r.e.d.slice(0, 60))} – ${ltr(money(r.e.p) + " AED/" + r.e.u)}` : "";
   }
+  // Orders below the cash limit (default AED 10,000 incl. VAT) are cash: the Payment term switches automatically.
+  const CASH_MARK = "Cash (orders below AED";
+  function cashLimit() { return +(DB.settings.cash_limit || 10000) || 10000; }
+  function applyCashRule(d) {
+    if (!["quotation", "invoice"].includes(d.doc_type)) return false;
+    const lim = cashLimit(), isCash = computeTotals(d).grand > 0 && computeTotals(d).grand < lim;
+    const cashTxt = `Payment: ${CASH_MARK} ${money(lim).replace(/\.00$/, "")} are payable in cash).`;
+    let lines = (d.terms || "").split("\n");
+    const pi = lines.findIndex((l) => /^\s*(\d+\.\s*)?Payment\s*:/i.test(l));
+    const num = (l) => (l.match(/^\s*\d+\.\s*/) || [""])[0];
+    if (isCash) {
+      if (pi >= 0) { if (lines[pi].includes(CASH_MARK)) return true; lines[pi] = num(lines[pi]) + cashTxt; }
+      else { const n = lines.filter((l) => /^\s*\d+\./.test(l)).length; lines.push((n ? `${n + 1}. ` : "") + cashTxt); }
+    } else if (pi >= 0 && lines[pi].includes(CASH_MARK)) {
+      const def = defaultTerms(d.dept, d.doc_type).split("\n").find((l) => /^\s*(\d+\.\s*)?Payment\s*:/i.test(l));
+      if (def) lines[pi] = num(lines[pi]) + def.replace(/^\s*\d+\.\s*/, ""); else lines.splice(pi, 1);
+    }
+    d.terms = lines.join("\n").replace(/^\n+/, "");
+    return isCash;
+  }
+
   function renderTotals() {
     const box = $("#totals"); if (!box) return;
     const tt = computeTotals(draft), t = draft.doc_type;
-    const rows = t === "estimation" ? [["التكلفة المباشرة", tt.cost], ["مصاريف عامة", tt.overhead], ["الربح", tt.profit], ["سعر البيع", tt.subtotal]] : [["الإجمالي قبل الضريبة", tt.subtotal]];
-    if (tt.discount) rows.push(["خصم", -tt.discount]);
-    rows.push(["الضريبة", tt.vat]);
+    const rows = t === "estimation" ? [["Direct cost", tt.cost], ["Overhead", tt.overhead], ["Profit", tt.profit], ["Selling price", tt.subtotal]] : [["Subtotal (excl. VAT)", tt.subtotal]];
+    if (tt.discount) rows.push(["Discount", -tt.discount]);
+    rows.push(["VAT", tt.vat]);
     box.innerHTML = rows.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${money(v)}</b></div>`).join("") +
-      `<div class="grand"><span>الإجمالي</span><b>${ltr("AED " + money(tt.grand))}</b></div>` +
-      (t === "estimation" ? `<small class="muted">هامش الربح على سعر البيع: ${tt.margin_pct.toFixed(1)}%</small>` : "");
+      `<div class="grand"><span>Total</span><b>${ltr("AED " + money(tt.grand))}</b></div>` +
+      (t === "estimation" ? `<small class="muted">Margin on selling price: ${tt.margin_pct.toFixed(1)}%</small>` : "");
+    const before = draft.terms, cash = applyCashRule(draft);
+    if (cash) box.insertAdjacentHTML("beforeend", `<small class="cash-note">💵 Cash order: below AED ${money(cashLimit()).replace(/\.00$/, "")}, payment term set to cash</small>`);
+    const ta = document.querySelector('[data-k="terms"]'); if (ta && draft.terms !== before) ta.value = draft.terms;
   }
   window.addItem = () => { draft.items.push({ description: "", unit: "Nos", qty: 1, rate: 0, material: 0, labour: 0 }); renderItems();
     const all = document.querySelectorAll('#items textarea'); if (all.length) all[all.length - 1].focus(); };
   window.delItem = (i) => { draft.items.splice(i, 1); renderItems(); };
-  window.saveDraft = () => {
-    if (!draft.company_id) return toast("اختار الشركة الأول", true);
-    if (DB.documents.some((x) => x.number === draft.number && x.id !== draft.id)) return toast("رقم المستند مستخدم قبل كده", true);
+  window.saveDraft = (then) => {
+    if (!draft.company_id) return toast("Select a company first", true);
+    if (DB.documents.some((x) => x.number === draft.number && x.id !== draft.id)) return toast("This document number is already used", true);
     draft.items = draft.items.filter((it) => (it.description || "").trim());
+    applyCashRule(draft);
     if (draft.id) { const i = DB.documents.findIndex((x) => x.id === draft.id); DB.documents[i] = draft; }
     else { draft.id = newId(); DB.documents.push(draft); }
-    save(); toast("تم الحفظ ✓");
+    save(); toast("Saved ✓");
     const id = draft.id; draft = null;
     location.replace("#/doc/" + id);
+    if (then === "email") setTimeout(() => emailDoc(id), 150);
   };
   window.quickCompany = () => {
-    modal(`<h3>تسجيل شركة جديدة</h3>${companyForm({})}<div class="row end"><button class="btn ghost" onclick="closeModal()">إلغاء</button><button class="btn navy" id="qsave">حفظ</button></div>`);
+    modal(`<h3>Register new company</h3>${companyForm({})}<div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="qsave">Save</button></div>`);
     $("#qsave").onclick = () => {
       const c = readCompanyForm($("#modal-body")); if (!c) return;
       c.id = newId(); DB.companies.push(c); save(); closeModal();
       draft.company_id = c.id;
       const sel = document.querySelector('[data-k="company_id"]');
       sel.insertAdjacentHTML("beforeend", `<option value="${c.id}">${esc(c.name)}</option>`); sel.value = c.id;
-      toast("تم حفظ الشركة ✓");
+      toast("Company saved ✓");
     };
   };
 
   // ---------------- companies
   function companyForm(c) {
     const f = (k, label, extra) => `<label>${label}<input data-c="${k}" value="${esc(c[k])}" ${extra || ""}></label>`;
-    return `<div class="grid-f">${f("name", "اسم الشركة (إنجليزي، يظهر في المستندات) *")}${f("name_ar", "الاسم بالعربي (اختياري)")}
-      <label>النوع<select data-c="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === (c.kind || "Client") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-      ${f("contact_person", "الشخص المسؤول")}${f("phone", "الهاتف", 'type="tel" dir="ltr"')}${f("email", "البريد الإلكتروني", 'type="email" dir="ltr"')}
-      ${f("trn", "الرقم الضريبي TRN", 'dir="ltr"')}</div>
-      <label>العنوان<textarea data-c="address" rows="2">${esc(c.address)}</textarea></label>
-      <label>ملاحظات<textarea data-c="notes" rows="2">${esc(c.notes)}</textarea></label>`;
+    return `<div class="grid-f">${f("name", "Company name (shown on documents) *")}${f("name_ar", "Arabic name (optional)")}
+      <label>Type<select data-c="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === (c.kind || "Client") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      ${f("contact_person", "Contact person")}${f("phone", "Phone", 'type="tel" dir="ltr"')}${f("email", "Email", 'type="email" dir="ltr"')}
+      ${f("trn", "TRN (VAT no.)", 'dir="ltr"')}</div>
+      <label>Address<textarea data-c="address" rows="2">${esc(c.address)}</textarea></label>
+      <label>Notes<textarea data-c="notes" rows="2">${esc(c.notes)}</textarea></label>`;
   }
   function readCompanyForm(root) {
     const c = {}; root.querySelectorAll("[data-c]").forEach((el) => (c[el.dataset.c] = el.value.trim()));
-    if (!c.name) { toast("اسم الشركة مطلوب", true); return null; }
+    if (!c.name) { toast("Company name is required", true); return null; }
     return c;
   }
   function companiesScreen() {
     const q = listSearch.companies.toLowerCase();
     const list = DB.companies.filter((c) => !q || [c.name, c.name_ar, c.contact_person, c.phone, c.email].some((x) => (x || "").toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name));
-    return banner("سجل الشركات", "العملاء • الموردين • مقاولي الباطن") + `<div class="pad">
-      <div class="row"><input class="search grow" placeholder="🔍 بحث (اسم / هاتف / إيميل)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
-        <button class="btn gold" onclick="go('#/company/new')">＋ شركة جديدة</button></div>
-      <small class="muted">${list.length} شركة</small>
+    return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
+      <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
+        <button class="btn gold" onclick="go('#/company/new')">＋ New company</button></div>
+      <small class="muted">${list.length} companies</small>
       <div class="list grid-docs">${list.map((c) => {
         const n = DB.documents.filter((d) => d.company_id === c.id).length;
         return `<div class="card co" onclick="go('#/company/${c.id}')"><div class="av">${esc(c.name[0].toUpperCase())}</div>
           <div class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${[KINDS[c.kind] || c.kind, c.contact_person, c.phone].filter(Boolean).map(esc).join(" • ")}</small></div>
-          <div class="cnt"><b>${n}</b><small>مستند</small></div></div>`;
-      }).join("") || `<div class="card empty">🏢<br>سجل الشركات فاضي<br><small>سجّل العملاء والموردين ومقاولي الباطن</small></div>`}</div></div>`;
+          <div class="cnt"><b>${n}</b><small>docs</small></div></div>`;
+      }).join("") || `<div class="card empty">🏢<br>The company registry is empty<br><small>Register your clients, suppliers and subcontractors</small></div>`}</div></div>`;
   }
   window.searchCo = (v) => { listSearch.companies = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   function companyScreen(id) {
     const c = id === "new" ? {} : company(id); if (!c) return notFound();
     const docs = id === "new" ? [] : DB.documents.filter((d) => d.company_id === c.id).sort((a, b) => b.date.localeCompare(a.date));
-    return `<div class="pad narrow" id="coform"><div class="card"><h3>${id === "new" ? "تسجيل شركة جديدة" : "بيانات الشركة"}</h3>${companyForm(c)}</div>
-      <div class="savebar"><button class="btn ghost" onclick="history.back()">إلغاء</button><button class="btn navy big" onclick="saveCo('${id}')">💾 حفظ</button></div>
-      ${docs.length ? `<h3>مستندات الشركة (${docs.length})</h3><div class="list">${docs.map((d) => docCard(d, true)).join("")}</div>` : ""}
-      ${id !== "new" ? `<button class="btn gold" onclick="sendProfile(${c.id})">📘 إرسال بروفايل الشركة (واتساب / إيميل)</button>` : ""}
-      ${id !== "new" ? `<button class="btn danger-ghost" onclick="delCo(${c.id})">🗑️ حذف الشركة</button>` : ""}</div>`;
+    return `<div class="pad narrow" id="coform"><div class="card"><h3>${id === "new" ? "Register new company" : "Company details"}</h3>${companyForm(c)}</div>
+      <div class="savebar"><button class="btn ghost" onclick="history.back()">Cancel</button><button class="btn navy big" onclick="saveCo('${id}')">💾 Save</button></div>
+      ${docs.length ? `<h3>Company documents (${docs.length})</h3><div class="list">${docs.map((d) => docCard(d, true)).join("")}</div>` : ""}
+      ${id !== "new" ? `<button class="btn gold" onclick="sendProfile(${c.id})">📘 Send our company profile (WhatsApp / Email)</button>` : ""}
+      ${id !== "new" ? `<button class="btn danger-ghost" onclick="delCo(${c.id})">🗑️ Delete company</button>` : ""}</div>`;
   }
   window.saveCo = (id) => {
     const c = readCompanyForm($("#coform")); if (!c) return;
     if (id === "new") { c.id = newId(); DB.companies.push(c); } else Object.assign(company(id), c);
-    save(); toast("تم حفظ الشركة ✓"); history.back();
+    save(); toast("Company saved ✓"); history.back();
   };
   window.delCo = (id) => {
     const n = DB.documents.filter((d) => d.company_id === id).length;
-    if (n) return toast(`لا يمكن حذف الشركة: مرتبطة بعدد ${n} مستند`, true);
-    confirmBox("حذف الشركة؟", () => { DB.companies = DB.companies.filter((c) => c.id !== id); save(); toast("تم الحذف"); history.back(); });
+    if (n) return toast(`Cannot delete: company has ${n} documents`, true);
+    confirmBox("Delete this company?", () => { DB.companies = DB.companies.filter((c) => c.id !== id); save(); toast("Deleted"); history.back(); });
   };
 
   // ---------------- price list (reference prices from LPOs)
@@ -745,77 +771,80 @@ Tel: ${esc(st.phone)}</textarea></label>
   const priceSearch = { q: "" };
   function pricesScreen() {
     const info = P().info();
-    if (!info) return banner("قائمة الأسعار", "مرجع أسعار الشراء من أوامر الشراء LPO") + `<div class="pad narrow"><div class="card empty">📒<br>لسه مفيش قائمة أسعار<br>
-      <small>ارفع ملف الإكسيل (LPO Items & Prices) وهو هيفضل على الجهاز ده بس، مش بيترفع على النت.</small><br>
-      <label class="btn gold">📥 استيراد ملف Excel<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
+    if (!info) return banner("Price List", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
+      <small>Upload the Excel file (LPO Items & Prices). It stays on this device only and is never uploaded.</small><br>
+      <label class="btn gold">📥 Import Excel file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
     const q = priceSearch.q.trim();
     const list = q ? P().suggest(q, 40).map((x) => x.e) : info.entries.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 60);
-    return banner("قائمة الأسعار", `${info.entries.length} صنف • ${info.file}`) + `<div class="pad">
-      <div class="row"><input class="search grow" placeholder="🔍 دور على صنف (مثال: upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
-        <label class="btn ghost">📥 تحديث الملف<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
-      <small class="muted">${q ? "أقرب النتائج" : "آخر الأسعار"} • الأسعار دي أسعار شراء (تكلفة). سعر البيع المقترح = التكلفة + ${esc(DB.settings.suggest_markup)}%</small>
+    return banner("Price List", `${info.entries.length} items • ${info.file}`) + `<div class="pad">
+      <div class="row"><input class="search grow" placeholder="🔍 Search an item (e.g. upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
+        <label class="btn ghost">📥 Update file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
+      <small class="muted">${q ? "Closest matches" : "Latest prices"} • These are purchase (cost) prices. Suggested selling price = cost + ${esc(DB.settings.suggest_markup)}%</small>
       <div class="list grid-docs">${list.map((e) => `<div class="card price"><b>${esc(e.d)}</b>
-        <div class="kv"><span>آخر سعر</span><b>${priceLine(e)}</b></div>
-        <small class="muted">${esc(e.lastSup || (e.s || []).join("، "))}${e.lpo ? " • LPO " + esc(e.lpo) : ""}${e.date ? " • " + ltr(e.date) : ""}${e.n > 1 ? ` • ${e.n} مرات` : ""}</small></div>`).join("") || '<div class="card empty">مفيش نتائج</div>'}</div></div>`;
+        <div class="kv"><span>Last price</span><b>${priceLine(e)}</b></div>
+        <small class="muted">${esc(e.lastSup || (e.s || []).join(", "))}${e.lpo ? " • LPO " + esc(e.lpo) : ""}${e.date ? " • " + ltr(e.date) : ""}${e.n > 1 ? ` • ${e.n} times` : ""}</small></div>`).join("") || '<div class="card empty">No results</div>'}</div></div>`;
   }
   window.searchPrices = (v) => { priceSearch.q = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   window.importPrices = async (file) => {
     if (!file) return;
-    toast("جاري قراءة الملف…");
-    try { const d = await P().importExcel(file); toast(`تم استيراد ${d.entries.length} صنف ✓`); render(); }
-    catch (e) { console.error(e); toast("تعذر قراءة الملف: " + e.message, true); }
+    toast("Reading file…");
+    try { const d = await P().importExcel(file); toast(`Imported ${d.entries.length} items ✓`); render(); }
+    catch (e) { console.error(e); toast("Could not read the file: " + e.message, true); }
   };
-  window.clearPrices = () => confirmBox("مسح قائمة الأسعار من الجهاز ده؟", () => { P().clear(); toast("تم المسح"); render(); });
+  window.clearPrices = () => confirmBox("Clear the price list from this device?", () => { P().clear(); toast("Cleared"); render(); });
   window.suggestModal = (i) => {
     const it = draft.items[i];
     const res = P().suggest(it.description, 8);
-    if (!P().count()) return toast("ارفع قائمة الأسعار الأول من «قائمة الأسعار»", true);
-    modal(`<h3>💡 أسعار مقترحة</h3><small class="muted">${esc(it.description)}</small>
+    if (!P().count()) return toast("Upload the price list first (Price List)", true);
+    modal(`<h3>💡 Suggested prices</h3><small class="muted">${esc(it.description)}</small>
       <div class="list">${res.map((x, k) => `<div class="card price pick-s" onclick="useSuggestion(${i},${k})"><b>${esc(x.e.d)}</b>
-        <div class="kv"><span>تكلفة</span><b>${priceLine(x.e)}</b></div>
-        <div class="kv"><span>${draft.doc_type === "estimation" ? "هيتحط في خانة التكلفة" : draft.doc_type === "inquiry" ? "للعلم فقط" : "سعر البيع المقترح"}</span><b>${draft.doc_type === "estimation" || draft.doc_type === "inquiry" ? money(x.e.p) : money(sellPrice(x.e.p))}</b></div>
-        <small class="muted">${esc(x.e.lastSup || "")}${x.e.lpo ? " • LPO " + esc(x.e.lpo) : ""}${x.e.date ? " • " + ltr(x.e.date) : ""} • تطابق ${Math.round(x.score * 100)}%</small></div>`).join("") || '<div class="card empty">مفيش صنف مشابه في القائمة</div>'}</div>
-      <div class="row end"><button class="btn text" onclick="closeModal()">إغلاق</button></div>`);
+        <div class="kv"><span>Cost</span><b>${priceLine(x.e)}</b></div>
+        <div class="kv"><span>${draft.doc_type === "estimation" ? "Goes into the cost field" : draft.doc_type === "inquiry" ? "For reference only" : "Suggested selling price"}</span><b>${draft.doc_type === "estimation" || draft.doc_type === "inquiry" ? money(x.e.p) : money(sellPrice(x.e.p))}</b></div>
+        <small class="muted">${esc(x.e.lastSup || "")}${x.e.lpo ? " • LPO " + esc(x.e.lpo) : ""}${x.e.date ? " • " + ltr(x.e.date) : ""} • match ${Math.round(x.score * 100)}%</small></div>`).join("") || '<div class="card empty">No similar item in the list</div>'}</div>
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
     window.__sugg = res;
   };
-  window.useSuggestion = (i, k) => { applySuggestion(draft.items[i], window.__sugg[k].e, draft.doc_type); closeModal(); renderItems(); toast("تم تطبيق السعر"); };
+  window.useSuggestion = (i, k) => { applySuggestion(draft.items[i], window.__sugg[k].e, draft.doc_type); closeModal(); renderItems(); toast("Price applied"); };
   window.suggestAll = () => {
-    if (!P().count()) return toast("ارفع قائمة الأسعار الأول", true);
+    if (!P().count()) return toast("Upload the price list first", true);
     let n = 0;
     draft.items.forEach((it) => { if (!it.description) return; const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); n++; } });
-    renderItems(); toast(n ? `تم تسعير ${n} بند من القائمة – راجعهم` : "ملقتش أسعار قريبة كفاية");
+    renderItems(); toast(n ? `${n} items priced from the list. Please review.` : "No close enough prices found");
   };
 
   // ---------------- settings
   function settingsScreen() {
     const s = DB.settings;
     const groups = [
-      ["بيانات الشركة (تظهر في الهيدلتر)", [["brand", "الاسم التجاري"], ["legal_name", "الاسم القانوني"], ["arabic_name", "الاسم بالعربي"], ["tagline", "الشعار النصي"],
-        ["license_no", "رقم الرخصة"], ["trn", "الرقم الضريبي TRN"], ["address", "العنوان"], ["pobox", "صندوق البريد"], ["phone", "الهاتف"], ["email", "الإيميل"], ["web", "الموقع"]]],
-      ["بيانات البنك (تظهر في الفاتورة)", [["bank_name", "اسم البنك"], ["bank_account_name", "اسم الحساب"], ["bank_account_no", "رقم الحساب"], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
-      ["الإيميل", [["mail_from", "إيميل الإرسال"], ["mail_cc", "نسخة CC دايمة (اختياري)"], ["google_client_id", "Google Client ID (لربط Gmail)"]]],
-      ["قائمة الأسعار", [["suggest_markup", "نسبة الربح على سعر الشراء عند الاقتراح %"]]],
-      ["التوقيع والضريبة", [["signatory", "اسم المفوض بالتوقيع"], ["signatory_title", "المسمى الوظيفي"], ["vat_rate", "نسبة الضريبة الافتراضية %"]]],
+      ["Company details (letterhead)", [["brand", "Brand name"], ["legal_name", "Legal name"], ["arabic_name", "Arabic name"], ["tagline", "Tagline"],
+        ["license_no", "Licence no."], ["trn", "TRN (VAT no.)"], ["address", "Address"], ["pobox", "P.O. Box"], ["phone", "Phone"], ["email", "Email"], ["web", "Website"]]],
+      ["Bank details (shown on invoices)", [["bank_name", "Bank name"], ["bank_account_name", "Account name"], ["bank_account_no", "Account no."], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
+      ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
+      ["Price list & payment", [["suggest_markup", "Markup on purchase price for suggestions %"], ["cash_limit", "Cash orders below (AED, incl. VAT)"]]],
+      ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],
     ];
-    const terms = [["terms_supply_quotation", "شروط عرض سعر التوريد"], ["terms_contracting_quotation", "شروط عرض سعر المقاولات"], ["terms_invoice", "شروط الفاتورة"], ["terms_inquiry", "تعليمات الاستفسار للمورد"]];
-    return banner("الإعدادات", "بيانات الهيدلتر والبنك والشروط") + `<div class="pad narrow" id="settings">
-      ${groups.map(([title, keys]) => `<h3>${title}</h3><div class="card grid-f">${keys.map(([k, l]) => `<label>${l}<input data-s="${k}" value="${esc(s[k])}" ${k === "arabic_name" ? "" : 'dir="ltr"'}></label>`).join("")}</div>`).join("")}
-      <h3>نص رسالة الإيميل</h3><div class="card"><label>الكلمات اللي بين { } بتتغير لوحدها: {contact} {doctype} {number} {project} {signatory} {brand}
+    const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
+    return banner("Settings", "Letterhead, bank details and terms") + `<div class="pad narrow" id="settings">
+      ${groups.map(([title, keys]) => `<h3>${title}</h3><div class="card grid-f">${keys.map(([k, l]) => `<label>${l}<input data-s="${k}" value="${esc(s[k])}" ${k === "arabic_name" ? 'dir="rtl"' : ""}></label>`).join("")}</div>`).join("")}
+      <h3>Email message</h3><div class="card"><label>Words in { } are filled in automatically: {contact} {doctype} {number} {project} {signatory} {brand}
         <textarea data-s="mail_body" rows="9" dir="ltr">${esc(s.mail_body)}</textarea></label></div>
-      <h3>رسالة إرسال البروفايل (واتساب / إيميل)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
+      <h3>Company profile message (WhatsApp / Email)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
         <textarea data-s="profile_msg" rows="9" dir="ltr">${esc(s.profile_msg)}</textarea></label></div>
-      <h3>الشروط الافتراضية</h3><div class="card">${terms.map(([k, l]) => `<label>${l}<textarea data-s="${k}" rows="5" dir="ltr">${esc(s[k])}</textarea></label>`).join("")}</div>
-      <div class="savebar"><button class="btn navy big" onclick="saveSettings()">💾 حفظ الإعدادات</button></div>
-      <h3>أدوات</h3><div class="card tools">
-        <button class="btn ghost" onclick="letterheadPdf()">📄 ورقة هيدلتر فاضية (PDF)</button>
-        <button class="btn ghost" onclick="exportBackup()">💾 نسخة احتياطية (حفظ ملف)</button>
-        <label class="btn ghost">📥 استرجاع نسخة احتياطية<input type="file" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></label>
-        <button class="btn ghost" onclick="go('#/prices')">📒 قائمة الأسعار (${P().count()} صنف)</button>
-        ${P().count() ? '<button class="btn danger-ghost" onclick="clearPrices()">🗑️ مسح قائمة الأسعار</button>' : ""}
-        <button class="btn ghost" onclick="loadDemo()">🧪 تحميل بيانات تجريبية</button></div>
-      <p class="muted center">JSI Manager v1.0 – البيانات محفوظة على الجهاز ده بس. اعمل نسخة احتياطية كل فترة.</p></div>`;
+      <h3>Default terms</h3><div class="card">${terms.map(([k, l]) => `<label>${l}<textarea data-s="${k}" rows="5" dir="ltr">${esc(s[k])}</textarea></label>`).join("")}</div>
+      <div class="savebar"><button class="btn navy big" onclick="saveSettings()">💾 Save Settings</button></div>
+      <h3>Tools</h3><div class="card tools">
+        <button class="btn ghost" onclick="letterheadPdf()">📄 Blank letterhead (PDF)</button>
+        <button class="btn ghost" onclick="exportBackup()">💾 Backup (save file)</button>
+        <label class="btn ghost">📥 Restore backup<input type="file" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></label>
+        <button class="btn ghost" onclick="go('#/prices')">📒 Price list (${P().count()} items)</button>
+        ${P().count() ? '<button class="btn danger-ghost" onclick="clearPrices()">🗑️ Clear price list</button>' : ""}
+        <button class="btn ghost" onclick="loadDemo()">🧪 Load demo data</button></div>
+      <h3>Login</h3><div class="card tools">
+        <button class="btn ghost" onclick="changeLogin()">🔑 Change username / password</button>
+        <button class="btn danger-ghost" onclick="logout()">🚪 Log out</button></div>
+      <p class="muted center">JSI Manager v1.4 – Data is stored on this device only. Make a backup regularly.</p></div>`;
   }
-  window.saveSettings = () => { document.querySelectorAll("[data-s]").forEach((el) => (DB.settings[el.dataset.s] = el.value)); save(); toast("تم حفظ الإعدادات ✓"); };
+  window.saveSettings = () => { document.querySelectorAll("[data-s]").forEach((el) => (DB.settings[el.dataset.s] = el.value)); save(); toast("Settings saved ✓"); };
   window.letterheadPdf = async () => { const p = await window.JSIPDF.makeLetterhead(DB.settings); deliverPdf(p, "JSI-Letterhead.pdf", "share"); };
   window.exportBackup = async () => {
     const name = `JSI-Backup-${today()}.json`;
@@ -828,15 +857,15 @@ Tel: ${esc(st.phone)}</textarea></label>
     file.text().then((txt) => {
       const data = JSON.parse(txt);
       if (!data.companies || !data.documents) throw new Error("bad");
-      confirmBox(`استرجاع النسخة هيستبدل البيانات الحالية (${data.companies.length} شركة، ${data.documents.length} مستند). متأكد؟`, () => {
-        DB = data; DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {}); save(); toast("تم الاسترجاع ✓"); go("#/home");
+      confirmBox(`Restoring will replace the current data (${data.companies.length} companies, ${data.documents.length} documents). Continue?`, () => {
+        DB = data; DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {}); save(); toast("Restored ✓"); go("#/home");
       });
-    }).catch(() => toast("الملف ده مش نسخة احتياطية صالحة", true));
+    }).catch(() => toast("This file is not a valid backup", true));
   };
-  window.loadDemo = () => confirmBox("ده هيضيف شركتين ومستندات تجريبية تقدر تمسحها بعدين. تكمل؟", () => { seedDemo(); toast("تمت إضافة البيانات التجريبية"); go("#/home"); });
+  window.loadDemo = () => confirmBox("This adds two sample companies and documents that you can delete later. Continue?", () => { seedDemo(); toast("Demo data added"); go("#/home"); });
 
   function seedDemo() {
-    const cl = { id: newId(), name: "Sample Client Contracting LLC", name_ar: "شركة العميل للمقاولات (نموذج)", kind: "Client", contact_person: "Mr. Ahmed Hassan",
+    const cl = { id: newId(), name: "Sample Client Contracting LLC", name_ar: "", kind: "Client", contact_person: "Mr. Ahmed Hassan",
       phone: "+971 4 000 0000", email: "projects@sampleclient.ae", address: "Al Quoz Industrial Area 3, Dubai, U.A.E.", trn: "100YYYYYYYY0003", notes: "" };
     const sp = { id: newId(), name: "Sample Building Materials Trading LLC", name_ar: "", kind: "Supplier", contact_person: "Sales Department",
       phone: "+971 6 000 0000", email: "sales@samplesupplier.ae", address: "Industrial Area 13, Sharjah, U.A.E.", trn: "", notes: "" };
@@ -856,29 +885,29 @@ Tel: ${esc(st.phone)}</textarea></label>
     save();
   }
 
-  function notFound() { return `<div class="pad"><div class="card empty">المستند مش موجود<br><button class="btn text" onclick="go('#/home')">الرئيسية</button></div></div>`; }
+  function notFound() { return `<div class="pad"><div class="card empty">Not found<br><button class="btn text" onclick="go('#/home')">Home</button></div></div>`; }
 
   // ------------------------------------------------------------------ router
-  const NAV = [["home", "🏠", "الرئيسية"], ["dept/supply", "🚚", "التوريد"], ["dept/contracting", "🛠️", "المقاولات"], ["companies", "🏢", "الشركات"], ["inbox", "📥", "الإيميل"], ["settings", "⚙️", "الإعدادات"]];
+  const NAV = [["home", "🏠", "Home"], ["dept/supply", "🚚", "Supply"], ["dept/contracting", "🛠️", "Contracting"], ["companies", "🏢", "Companies"], ["inbox", "📥", "Email"], ["settings", "⚙️", "Settings"]];
   function render() {
     const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/");
     let html, title = "", sub = false;
     switch (parts[0]) {
       case "dept": html = deptScreen(parts[1], parts[2]); break;
       case "doc": html = detailScreen(+parts[1]); sub = true; { const d = getDoc(+parts[1]); title = d ? `${TYPE_AR[d.doc_type]} ${d.number}` : ""; } break;
-      case "edit": html = editorScreen(+parts[1]); sub = true; title = "تعديل " + (draft ? TYPE_AR[draft.doc_type] : ""); break;
-      case "new": html = editorScreen(null, parts[1], parts[2]); sub = true; title = "إنشاء " + TYPE_AR[parts[2]]; break;
+      case "edit": html = editorScreen(+parts[1]); sub = true; title = "Edit " + (draft ? TYPE_AR[draft.doc_type] : ""); break;
+      case "new": html = editorScreen(null, parts[1], parts[2]); sub = true; title = "New " + TYPE_AR[parts[2]]; break;
       case "companies": html = companiesScreen(); break;
-      case "company": html = companyScreen(parts[1]); sub = true; title = parts[1] === "new" ? "شركة جديدة" : "تعديل شركة"; break;
+      case "company": html = companyScreen(parts[1]); sub = true; title = parts[1] === "new" ? "New company" : "Edit company"; break;
       case "settings": html = settingsScreen(); break;
       case "inbox": html = inboxScreen(); break;
       case "prices": html = pricesScreen(); break;
-      case "mail": html = mailScreen(parts[1]); sub = true; title = "رسالة"; break;
+      case "mail": html = mailScreen(parts[1]); sub = true; title = "Message"; break;
       default: html = dashboard();
     }
     const key = parts[0] === "dept" ? "dept/" + parts[1] : parts[0];
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === key));
-    $("#topbar").innerHTML = sub ? `<button class="back" onclick="history.length>1?history.back():go('#/home')">→</button><b>${esc(title)}</b>` : "";
+    $("#topbar").innerHTML = sub ? `<button class="back" onclick="history.length>1?history.back():go('#/home')">←</button><b>${esc(title)}</b>` : "";
     $("#topbar").classList.toggle("show", sub);
     $("#main").innerHTML = html;
     if (parts[0] === "edit" || parts[0] === "new") editorMount();
@@ -890,10 +919,67 @@ Tel: ${esc(st.phone)}</textarea></label>
     $("#bottomnav").innerHTML = items;
   }
 
+  // ------------------------------------------------------------------ login (device lock)
+  // No server: the password is checked on this device against a salted PBKDF2 hash. The default
+  // login is the company name + trade licence number; change it in Settings > Login.
+  const AUTH_KEY = "jsi_auth_v1", SESS_KEY = "jsi_session_v1", SESSION_DAYS = 30;
+  const DEFAULT_AUTH = { users: ["jsi", "jsi design fit and supply", "jsi design fit", "jsi decoration", "jsi decoration design & fit-out est."],
+    salt: "c5d937384ddfeb13c2b1fd18bbe04f99", hash: "1c1d5db1276dbb71d6a7c3f6091ddf8a28e1e668c4e1ca2028920651384c866f", iter: 150000 };
+  const normUser = (u) => (u || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "");
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const unhex = (h) => new Uint8Array(h.match(/../g).map((x) => parseInt(x, 16)));
+  async function pbkdf2(pw, saltHex, iter) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+    return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(saltHex), iterations: iter }, key, 256));
+  }
+  const authCfg = () => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)) || DEFAULT_AUTH; } catch (e) { return DEFAULT_AUTH; } };
+  function loggedIn() {
+    try { const s = JSON.parse(localStorage.getItem(SESS_KEY)); return s && s.exp > Date.now(); } catch (e) { return false; }
+  }
+  function showLogin() {
+    document.body.classList.add("locked");
+    let el = $("#login");
+    if (!el) { el = document.createElement("div"); el.id = "login"; document.body.appendChild(el); }
+    el.innerHTML = `<form class="login-card" onsubmit="event.preventDefault();doLogin()">
+      <img src="img/logo.png" alt=""><h2>${esc(DB.settings.brand)}</h2><small>Supply & Contracting Manager</small>
+      <label>Username<input id="l_user" autocomplete="username" autocapitalize="none" required></label>
+      <label>Password<input id="l_pw" type="password" autocomplete="current-password" required></label>
+      <button class="btn gold big" type="submit">🔐 Log in</button><small id="l_err" class="red"></small></form>`;
+    setTimeout(() => $("#l_user").focus(), 50);
+  }
+  window.doLogin = async () => {
+    const a = authCfg(), u = normUser($("#l_user").value), pw = $("#l_pw").value;
+    const ok = a.users.map(normUser).includes(u) && (await pbkdf2(pw, a.salt, a.iter)) === a.hash;
+    if (!ok) { $("#l_err").textContent = "Wrong username or password"; $("#l_pw").value = ""; return; }
+    localStorage.setItem(SESS_KEY, JSON.stringify({ user: u, exp: Date.now() + SESSION_DAYS * 864e5 }));
+    $("#login").remove(); document.body.classList.remove("locked"); render();
+  };
+  window.logout = () => { localStorage.removeItem(SESS_KEY); MAIL.list = null; if (window.JSIGmail) window.JSIGmail.disconnect(); showLogin(); };
+  window.changeLogin = () => {
+    modal(`<h3>🔑 Change login</h3>
+      <label>Current password<input id="c_old" type="password" autocomplete="current-password"></label>
+      <label>New username<input id="c_user" autocapitalize="none" value="JSI"></label>
+      <label>New password (at least 6 characters)<input id="c_pw" type="password" autocomplete="new-password"></label>
+      <label>Repeat new password<input id="c_pw2" type="password" autocomplete="new-password"></label>
+      <small class="muted">The login is kept on this device only. Set the same login on each phone or laptop you use.</small>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="c_save">Save</button></div>`);
+    $("#c_save").onclick = async () => {
+      const a = authCfg();
+      if ((await pbkdf2($("#c_old").value, a.salt, a.iter)) !== a.hash) return toast("Current password is wrong", true);
+      const user = normUser($("#c_user").value), pw = $("#c_pw").value;
+      if (!user) return toast("Enter a username", true);
+      if (pw.length < 6) return toast("Password must be at least 6 characters", true);
+      if (pw !== $("#c_pw2").value) return toast("Passwords do not match", true);
+      const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [user], salt, iter: 150000, hash: await pbkdf2(pw, salt, 150000) }));
+      closeModal(); toast("Login changed ✓");
+    };
+  };
+
   load();
   buildNav();
-  window.addEventListener("hashchange", render);
-  render();
+  window.addEventListener("hashchange", () => { if (loggedIn()) render(); else showLogin(); });
+  if (loggedIn()) render(); else showLogin();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   window.addEventListener("resize", () => {});
