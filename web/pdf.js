@@ -337,7 +337,14 @@
     if (st.contact2_name && t !== "estimation") {
       const line = "Prepared by:  " + [`${st.contact2_name}${st.contact2_title ? " – " + st.contact2_title : ""}`,
         st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("   |   ");
-      need(8); doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...NAVY);
+      const sigImg = st.sender_sig_img;
+      if (sigImg) {
+        let sw = 44, sh = 15;
+        try { const pr = doc.getImageProperties(sigImg); sh = Math.min(17, sw * pr.height / pr.width); sw = sh * pr.width / pr.height; } catch (e) {}
+        need(sh + 9); try { doc.addImage(sigImg, "PNG", W / 2 - sw / 2, y - 2, sw, sh, "sendersig", "FAST"); } catch (e) { console.warn("signature", e); }
+        y += sh + 1.5;
+      } else need(8);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...NAVY);
       doc.text(line, W / 2, y, { align: "center" }); y += 5;
     }
     if (t === "invoice") { doc.setFontSize(7.6); doc.setTextColor(...GREY); doc.setFont("helvetica", "normal"); doc.text("This is a computer-generated tax invoice.", W / 2, y, { align: "center" }); }

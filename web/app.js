@@ -1221,6 +1221,11 @@ Tel: ${esc(st.phone)}</textarea></label>
         <textarea data-s="mail_body" rows="9" dir="ltr">${esc(s.mail_body)}</textarea></label></div>
       <h3>Company profile message (WhatsApp / Email)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
         <textarea data-s="profile_msg" rows="9" dir="ltr">${esc(s.profile_msg)}</textarea></label></div>
+      <h3>Sender signature</h3><div class="card">
+        ${s.sender_sig_img ? `<img src="${s.sender_sig_img}" alt="signature" class="stamp-prev" style="max-width:220px">` : '<small class="muted">No signature yet. Upload a photo or scan of the sender\'s signature (white background is removed automatically).</small>'}
+        <div class="wrap"><label class="btn ghost">📥 Upload signature<input type="file" accept="image/*" hidden onchange="setSig(this.files[0])"></label>
+        ${s.sender_sig_img ? '<button class="btn danger-ghost" onclick="setSig(null)">🗑️ Remove signature</button>' : ""}</div>
+        <small class="muted">Printed above the "Prepared by" line on quotations, invoices and inquiries. Kept in the shared company data only, never on the public website.</small></div>
       <h3>Company stamp</h3><div class="card">
         ${s.stamp_img ? `<img src="${s.stamp_img}" alt="stamp" class="stamp-prev">` : '<small class="muted">No stamp yet. Upload a PNG of the stamp (transparent background looks best).</small>'}
         <label>Put the stamp on quotations, invoices and inquiries<select data-s="stamp_on"><option value="yes" ${s.stamp_on !== "no" ? "selected" : ""}>Yes</option><option value="no" ${s.stamp_on === "no" ? "selected" : ""}>No</option></select></label>
@@ -1253,6 +1258,21 @@ Tel: ${esc(st.phone)}</textarea></label>
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
       DB.settings.stamp_img = c.toDataURL("image/png"); save(); toast("Stamp saved ✓"); render();
+    };
+    img.onerror = () => toast("Could not read that image", true);
+    img.src = url;
+  };
+  window.setSig = (file) => {
+    if (!file) { DB.settings.sender_sig_img = ""; save(); toast("Signature removed"); return render(); }
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 700 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      const px = g.getImageData(0, 0, c.width, c.height), p = px.data; // light background → transparent
+      for (let i = 0; i < p.length; i += 4) { const l = (p[i] + p[i + 1] + p[i + 2]) / 3; p[i + 3] = Math.min(p[i + 3], Math.max(0, Math.min(255, (235 - l) / 115 * 255))); }
+      g.putImageData(px, 0, 0);
+      DB.settings.sender_sig_img = c.toDataURL("image/png"); save(); toast("Signature saved ✓"); render();
     };
     img.onerror = () => toast("Could not read that image", true);
     img.src = url;
