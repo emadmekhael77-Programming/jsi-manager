@@ -218,6 +218,8 @@
   }
   async function pdfFor(id, mode) {
     const d = getDoc(id);
+    // laptops that cannot share files: Share PDF goes through WhatsApp Web (download + open chat)
+    if (mode === "share" && !(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }))) return window.whatsappDoc(id);
     toast("Preparing PDF…");
     try {
       const p = await window.JSIPDF.makePdf(d, DB.settings, company(d.company_id));
