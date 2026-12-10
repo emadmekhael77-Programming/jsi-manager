@@ -28,7 +28,7 @@
     tagline: "Interior Design  •  Fit-Out  •  Building Materials Supply",
     address: "Office 53-103, Dubai Investment Park 2, Dubai, U.A.E.", pobox: "P.O. Box 12345, Dubai",
     phone: "+971 50 869 7066", email: "info@jsi-com.net", web: "www.jsidesignfit.com", license_no: "1425181", trn: "",
-    bank_name: "", bank_account_name: "JSI DECORATION DESIGN & FIT-OUT EST.", bank_account_no: "", bank_iban: "", bank_swift: "",
+    bank_name: "", bank_account_name: "JSI DECORATION DESIGN & FIT-OUT EST.", bank_account_no: "", bank_iban: "", bank_swift: "", bank_account_type: "",
     mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "1004328871969-8r4260tpa2u925kvqu8keva6plo4svte.apps.googleusercontent.com", suggest_markup: "15",
     profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
@@ -869,7 +869,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const groups = [
       ["Company details (letterhead)", [["brand", "Brand name"], ["legal_name", "Legal name"], ["arabic_name", "Arabic name"], ["tagline", "Tagline"],
         ["license_no", "Licence no."], ["trn", "TRN (VAT no.)"], ["address", "Address"], ["pobox", "P.O. Box"], ["phone", "Phone"], ["email", "Email"], ["web", "Website"]]],
-      ["Bank details (shown on invoices)", [["bank_name", "Bank name"], ["bank_account_name", "Account name"], ["bank_account_no", "Account no."], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
+      ["Bank details (shown on invoices; kept in the shared company data, not on the public website)", [["bank_name", "Bank name"], ["bank_account_name", "Account name"], ["bank_account_no", "Account no."], ["bank_account_type", "Account type"], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
       ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
       ["Price list & payment", [["suggest_markup", "Markup on purchase price for suggestions %"], ["cash_limit", "Cash orders below (AED, incl. VAT)"]]],
       ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],

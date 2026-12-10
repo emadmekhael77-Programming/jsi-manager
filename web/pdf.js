@@ -297,7 +297,7 @@
     const termsTitle = t === "inquiry" ? "INSTRUCTIONS TO SUPPLIER" : "TERMS & CONDITIONS";
     const hasBank = t === "invoice" && (st.bank_account_no || st.bank_iban);
     if (hasBank) {
-      const bankTxt = [["Bank", st.bank_name], ["Account Name", st.bank_account_name], ["Account No.", st.bank_account_no], ["IBAN", st.bank_iban], ["SWIFT", st.bank_swift]]
+      const bankTxt = [["Bank", st.bank_name], ["Account Name", st.bank_account_name], ["Account No.", st.bank_account_no], ["Account Type", st.bank_account_type], ["IBAN", st.bank_iban], ["SWIFT", st.bank_swift]]
         .filter((r) => r[1]).map((r) => `${r[0]}: ${r[1]}`).join("\n");
       const bw = CW * 0.48 - 2, tw2 = CW * 0.52 - 2;
       const bb = box("BANK DETAILS", bankTxt, LM, bw, 7.6);
