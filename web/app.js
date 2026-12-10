@@ -222,8 +222,8 @@
     if (mode === "share" && !(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }))) return window.whatsappDoc(id);
     toast("Preparing PDF…");
     try {
-      const p = await window.JSIPDF.makePdf(d, DB.settings, company(d.company_id));
-      if (mode === "share" && (d.attachments || []).length && navigator.canShare) {
+      const p = await docPdf(d);
+      if (mode === "share" && (d.attachments || []).some((x) => !isImg(x)) && navigator.canShare) {
         const files = [new File([p.output("blob")], `${d.number}.pdf`, { type: "application/pdf" }), ...(await attFiles(d))];
         if (navigator.canShare({ files })) { try { await navigator.share({ files, title: d.number }); } catch (e) { if (e.name !== "AbortError") throw e; } return; }
       }
@@ -272,9 +272,26 @@
     b = await (await drive(`/files/${a.driveId}?alt=media`)).blob();
     b = new File([b], a.name, { type: a.mime }); await IDB.put(a.aid, b); return b;
   }
+  const isImg = (a) => /^image\/(jpeg|jpg|png|webp|gif|heic|heif)/i.test(a.mime || "");
+  const capOf = (a, i) => a.caption || (/^(img|image|photo|whatsapp|pxl|dsc|screenshot)[\s_-]?[\w -]*$/i.test(a.name.replace(/\.\w+$/, "")) ? "Photo " + (i + 1) : a.name.replace(/\.\w+$/, "").replace(/[_]+/g, " "));
+  // photos on a document go INSIDE its PDF (attachment pages); other files are sent next to it
+  async function photosFor(d) {
+    const out = [], imgs = (d.attachments || []).filter(isImg);
+    for (let i = 0; i < imgs.length; i++) {
+      try {
+        const bmp = await createImageBitmap(await attBlob(imgs[i]));
+        const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+        const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+        out.push({ data: cv.toDataURL("image/jpeg", 0.85), w: cv.width, h: cv.height, name: capOf(imgs[i], i) });
+      } catch (e) { console.warn(e); toast(`Photo "${imgs[i].name}" could not be added: ${e.message}`, true); }
+    }
+    return out;
+  }
+  const docPdf = async (d, c) => window.JSIPDF.makePdf(d, DB.settings, c || company(d.company_id), await photosFor(d));
   async function attFiles(d) {
     const out = [];
-    for (const a of d.attachments || []) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
+    for (const a of (d.attachments || []).filter((x) => !isImg(x))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
     return out;
   }
   window.openAttachment = async (id, aid) => {
@@ -287,15 +304,22 @@
     IDB.del(aid).catch(() => {});
     if (a && a.driveId && window.JSIGmail.isConnected()) drive(`/files/${a.driveId}`, { method: "DELETE" }).catch(() => {});
   });
+  window.captionAtt = (id, aid) => {
+    const d = getDoc(id), a = d.attachments.find((x) => x.aid === aid), i = d.attachments.filter(isImg).indexOf(a);
+    modal(`<h3>Photo caption</h3><label>Shown under the photo in the PDF<input id="cap_in" value="${esc(capOf(a, i))}" placeholder="e.g. Textured paint sample – off white"></label>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="cap_ok">Save</button></div>`);
+    $("#cap_ok").onclick = () => { a.caption = $("#cap_in").value.trim(); save(); closeModal(); render(); };
+  };
   function attachmentsCard(d) {
     const list = d.attachments || [];
     return `<div class="row"><h3 class="grow">📎 Photos & files (${list.length})</h3>
         <label class="btn gold">＋ Add photos / files<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label></div>
       <div class="card">${list.map((a) => `<div class="item att">
         <span class="att-ic">${/^image\//.test(a.mime) ? "🖼️" : /pdf/.test(a.mime) ? "📄" : "📁"}</span>
-        <div class="grow link" onclick="openAttachment(${d.id},'${a.aid}')"><div class="ell">${esc(a.name)}</div><small class="muted">${fmtSize(a.size)}${a.driveId ? " • ☁️ shared" : " • on this device"}</small></div>
+        <div class="grow link" onclick="openAttachment(${d.id},'${a.aid}')"><div class="ell">${isImg(a) ? "Attachment " + (list.filter(isImg).indexOf(a) + 1) + ": " + esc(capOf(a, list.filter(isImg).indexOf(a))) : esc(a.name)}</div><small class="muted">${isImg(a) ? "in the PDF • " : ""}${fmtSize(a.size)}${a.driveId ? " • ☁️ shared" : " • on this device"}</small></div>
+        ${isImg(a) ? `<button class="btn ghost sq" title="Caption" onclick="captionAtt(${d.id},'${a.aid}')">✏️</button>` : ""}
         <button class="btn danger-ghost sq" onclick="removeAttachment(${d.id},'${a.aid}')">🗑️</button></div>`).join("") ||
-        '<small class="muted">No photos or files yet. They are sent together with the PDF when you share or email this document.</small>'}</div>`;
+        '<small class="muted">No photos or files yet. Photos are printed in the PDF as attachment pages; other files are sent together with the PDF.</small>'}</div>`;
   }
   async function uploadPendingAttachments() {
     let folder = localStorage.getItem("jsi_att_folder");
@@ -417,7 +441,7 @@
       if (to && !c.email && c.id) { c.email = to; save(); }
       closeModal();
       try {
-        const p = await window.JSIPDF.makePdf(d, st, c);
+        const p = await docPdf(d, c);
         const name = `${d.number}.pdf`;
         const file = new File([p.output("blob")], name, { type: "application/pdf" });
         const extra = await attFiles(d), all = [file, ...extra];
@@ -442,7 +466,7 @@
       const attachments = [];
       for (const id of docIds || []) {
         const d = getDoc(id);
-        const p = await window.JSIPDF.makePdf(d, st, company(d.company_id));
+        const p = await docPdf(d);
         attachments.push({ name: `${d.number}.pdf`, blob: p.output("blob") });
         for (const f of await attFiles(d)) attachments.push({ name: f.name, blob: f });
       }
@@ -454,8 +478,8 @@
 
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
-    const n = (d.attachments || []).length;
-    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
+    const nPh = (d.attachments || []).filter(isImg).length, n = (d.attachments || []).length - nPh;
+    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
       <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc((attnContacts(d, c).find((x) => x.phone) || {}).phone || c.phone || "")}" placeholder="+971 50 000 0000"></label>
@@ -466,7 +490,7 @@
       <small class="muted">${canFiles ? "«Share» opens the share list: pick WhatsApp, then the contact. " : ""}«WhatsApp Web / Desktop» downloads the PDF${n ? " and files" : ""} and opens the chat with the number and the message: drag the downloaded file into the chat and send.</small>
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
     const files = async () => {
-      const p = await window.JSIPDF.makePdf(d, st, c);
+      const p = await docPdf(d, c);
       return [new File([p.output("blob")], `${d.number}.pdf`, { type: "application/pdf" }), ...(await attFiles(d))];
     };
     const keepPhone = () => { const v = $("#w_ph").value.trim(); if (v && !c.phone && c.id) { c.phone = v; save(); } };

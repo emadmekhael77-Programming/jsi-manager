@@ -103,7 +103,8 @@
 
   function computeTotals(d, items) { return window.JSI.computeTotals(d, items); }
 
-  function build(doc0, st, company) {
+  function build(doc0, st, company, photos) {
+    photos = photos || [];
     const d = doc0, t = d.doc_type, items = d.items || [];
     const tt = computeTotals(d, items);
     const { jsPDF } = window.jspdf;
@@ -307,6 +308,12 @@
       need(h); bb.draw(y); if (tb) tb.draw(y); y += h + 5;
     } else if (d.terms) { const b = box(termsTitle, d.terms, LM, CW, 7.6); need(b.h); b.draw(y); y += b.h + 5; }
 
+    if (photos.length) { // photos of the offer are part of the PDF: listed here, shown on the attachment pages
+      const ref = "ATTACHMENTS: " + photos.map((p, i) => `(${i + 1}) ${p.name}`).join("   ") + "  – see attachment pages, which form part of this " + TITLES[t].toLowerCase() + ".";
+      doc.setFont("helvetica", "bold"); doc.setFontSize(7.8); doc.setTextColor(...NAVY);
+      const lines = doc.splitTextToSize(ref, CW); need(lines.length * 3.8 + 3);
+      lines.forEach((ln) => { doc.text(ln, LM, y + 3); y += 3.8; }); y += 3;
+    }
     // ---- signatures (company stamp over the left signature, when one is set in Settings)
     const stamp = st.stamp_img && st.stamp_on !== "no" && t !== "estimation" ? st.stamp_img : null;
     need(stamp ? 30 : 24);
@@ -335,15 +342,34 @@
     }
     if (t === "invoice") { doc.setFontSize(7.6); doc.setTextColor(...GREY); doc.setFont("helvetica", "normal"); doc.text("This is a computer-generated tax invoice.", W / 2, y, { align: "center" }); }
 
+    // ---- attachment pages: up to two photos per page, each with its caption
+    for (let i = 0; i < photos.length; i += 2) {
+      doc.addPage(); y = TOP + 4;
+      doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+      doc.text("ATTACHMENTS", LM, y + 5);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...GREY);
+      doc.text(`${TITLES[t]} ${d.number}`, W - RM, y + 5, { align: "right" });
+      doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(LM, y + 8, W - RM, y + 8); y += 13;
+      const group = photos.slice(i, i + 2), maxH = group.length === 1 ? (photos.length === 1 ? 190 : 95) : 92;
+      group.forEach((p, j) => {
+        const k = Math.min(CW / p.w, maxH / p.h), w = p.w * k, h = p.h * k, x = LM + (CW - w) / 2;
+        try { doc.addImage(p.data, "JPEG", x, y, w, h, "att" + (i + j), "FAST"); } catch (e) { console.warn("photo", e); }
+        doc.setDrawColor(220, 222, 230); doc.setLineWidth(0.2); doc.rect(x, y, w, h);
+        y += h + 5;
+        doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+        doc.text(`Attachment ${i + j + 1}: ${p.name}`, W / 2, y, { align: "center" }); y += 9;
+      });
+    }
+
     // ---- letterhead on every page
     const n = doc.getNumberOfPages();
     for (let i = 1; i <= n; i++) { doc.setPage(i); letterhead(doc, st, `${d.number}   •   Page ${i} of ${n}`); }
     return doc;
   }
 
-  async function makePdf(d, st, company) {
+  async function makePdf(d, st, company, photos) {
     await loadAssets();
-    return build(d, st, company);
+    return build(d, st, company, photos);
   }
   async function makeLetterhead(st) {
     await loadAssets();
