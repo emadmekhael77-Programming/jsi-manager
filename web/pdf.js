@@ -327,7 +327,7 @@
     }
     y += stamp ? 20 : 16;
     if (st.contact2_name && t !== "estimation") {
-      const line = "For any queries, please contact:  " + [`${st.contact2_name}${st.contact2_title ? " – " + st.contact2_title : ""}`,
+      const line = "Prepared by:  " + [`${st.contact2_name}${st.contact2_title ? " – " + st.contact2_title : ""}`,
         st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("   |   ");
       need(8); doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...NAVY);
       doc.text(line, W / 2, y, { align: "center" }); y += 5;

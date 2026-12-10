@@ -325,11 +325,17 @@
     st = st || DB.settings; if (!st.contact2_name) return "";
     return [`${st.contact2_name}${st.contact2_title ? " – " + st.contact2_title : ""}`, st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("  |  ");
   }
-  const withContact2 = (txt, tpl) => (DB.settings.contact2_name && !/\{marketing\}/.test(tpl) ? txt + "\n\nFor any queries, please contact:\n" + contact2Line() : txt);
+  // the sender of emails / WhatsApp messages: the contact person when set (e.g. marketing), otherwise the signatory
+  function senderBlock(st) {
+    st = st || DB.settings;
+    if (!st.contact2_name) return st.signatory || "";
+    return [st.contact2_name, st.contact2_title, st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("\n");
+  }
+  const withContact2 = (txt) => txt;
   function fillTemplate(tpl, d, c) {
     const st = DB.settings;
     const map = { contact: (c && c.contact_person) || "Sir / Madam", doctype: TYPE_EN[d.doc_type].toLowerCase() === "inquiry" ? "inquiry / request for quotation" : TYPE_EN[d.doc_type].toLowerCase(),
-      number: d.number, project: d.project ? ` for ${d.project}` : "", signatory: st.signatory || "", brand: st.brand || "",
+      number: d.number, project: d.project ? ` for ${d.project}` : "", signatory: senderBlock(st), brand: st.brand || "",
       phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
     return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
   }
@@ -399,7 +405,7 @@
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const n = (d.attachments || []).length;
-    const text = `Dear ${c.contact_person || d.attention || "Sir / Madam"},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${st.signatory || ""}\n${st.brand}${st.contact2_name ? "\n\nFor any queries: " + contact2Line(st) : ""}`;
+    const text = `Dear ${c.contact_person || d.attention || "Sir / Madam"},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
       <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc(c.phone || "")}" placeholder="+971 50 000 0000"></label>
@@ -455,7 +461,7 @@
   }
   function profileText(c) {
     const st = DB.settings;
-    const map = { contact: (c && c.contact_person) || "Sir / Madam", brand: st.brand || "", signatory: st.signatory || "",
+    const map = { contact: (c && c.contact_person) || "Sir / Madam", brand: st.brand || "", signatory: senderBlock(st),
       phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
     const tpl = st.profile_msg || DEFAULT_SETTINGS.profile_msg;
     return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
@@ -649,9 +655,9 @@
 Thank you for your email. Please find attached our documents as requested.
 
 Best regards,
-${esc(st.signatory)}
+${esc(senderBlock(st))}
 ${esc(st.brand)}
-Tel: ${esc(st.phone)}${st.contact2_name ? esc("\n\nFor any queries, please contact:\n" + contact2Line(st)) : ""}</textarea></label>
+Tel: ${esc(st.phone)}</textarea></label>
       <p><b>Attachments (pick one or more documents):</b></p>
       <div class="pick">${docs.map((d) => `<label class="pickrow"><input type="checkbox" value="${d.id}" ${d.mail && d.mail.threadId === m.threadId ? "checked" : ""}>
         <span>${TYPE_ICON[d.doc_type]} ${ltr(d.number)} – ${esc((company(d.company_id) || {}).name || "")}</span></label>`).join("") || '<small class="muted">No documents yet. Create a quotation first with "Create document from this email".</small>'}</div>
@@ -1073,7 +1079,7 @@ Tel: ${esc(st.phone)}${st.contact2_name ? esc("\n\nFor any queries, please conta
       ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
       ["Price list & payment", [["suggest_markup", "Markup on purchase price for suggestions %"], ["cash_limit", "Cash orders below (AED, incl. VAT)"], ["late_fee_pct", "Late payment charge (% per month)"]]],
       ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],
-      ["Contact person on quotations & emails", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (optional)"]]],
+      ["Sender of quotations, emails & WhatsApp (e.g. Marketing)", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (optional)"]]],
     ];
     const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
     return banner("Settings", "Letterhead, bank details and terms") + `<div class="pad narrow" id="settings">
