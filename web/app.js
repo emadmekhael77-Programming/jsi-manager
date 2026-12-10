@@ -5,21 +5,21 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const TYPES = ["inquiry", "estimation", "quotation", "invoice"];
-  const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", invoice: "Invoice" };
-  const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", invoice: "Invoices" };
-  const TYPE_EN = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", invoice: "Invoice" };
-  const TYPE_CODE = { inquiry: "INQ", estimation: "EST", quotation: "QT", invoice: "INV" };
-  const TYPE_ICON = { inquiry: "❓", estimation: "🧮", quotation: "💲", invoice: "🧾" };
-  const DUE_AR = { inquiry: "Reply by", estimation: "Target date", quotation: "Valid until", invoice: "Due date" };
+  const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
+  const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
+  const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
+  const TYPE_EN = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma Invoice", invoice: "Invoice" };
+  const TYPE_CODE = { inquiry: "INQ", estimation: "EST", quotation: "QT", proforma: "PI", invoice: "INV" };
+  const TYPE_ICON = { inquiry: "❓", estimation: "🧮", quotation: "💲", proforma: "📄", invoice: "🧾" };
+  const DUE_AR = { inquiry: "Reply by", estimation: "Target date", quotation: "Valid until", proforma: "Payment due", invoice: "Due date" };
   const STATUSES = {
     inquiry: ["Draft", "Sent", "Replied", "Closed"], estimation: ["Draft", "Approved", "Quoted"],
-    quotation: ["Draft", "Sent", "Accepted", "Rejected"], invoice: ["Draft", "Issued", "Partially Paid", "Paid", "Cancelled"],
+    quotation: ["Draft", "Sent", "Accepted", "Rejected"], proforma: ["Draft", "Sent", "Paid", "Invoiced", "Cancelled"], invoice: ["Draft", "Issued", "Partially Paid", "Paid", "Cancelled"],
   };
   const STATUS_AR = { Draft: "Draft", Sent: "Sent", Replied: "Replied", Closed: "Closed", Approved: "Approved", Quoted: "Quoted",
-    Accepted: "Accepted", Rejected: "Rejected", Issued: "Issued", "Partially Paid": "Partially Paid", Paid: "Paid", Cancelled: "Cancelled" };
+    Accepted: "Accepted", Rejected: "Rejected", Issued: "Issued", "Partially Paid": "Partially Paid", Paid: "Paid", Invoiced: "Invoiced", Cancelled: "Cancelled" };
   const STATUS_COLOR = { Draft: "#8A8D9C", Sent: "#2F6FD6", Replied: "#2F9E8F", Closed: "#555", Approved: "#2F9E44", Quoted: "#7A4FD6",
-    Accepted: "#2F9E44", Rejected: "#D64545", Issued: "#2F6FD6", "Partially Paid": "#E08A1E", Paid: "#2F9E44", Cancelled: "#D64545" };
+    Accepted: "#2F9E44", Rejected: "#D64545", Issued: "#2F6FD6", "Partially Paid": "#E08A1E", Paid: "#2F9E44", Invoiced: "#7A4FD6", Cancelled: "#D64545" };
   const UNITS = ["Nos", "Pcs", "Set", "Lot", "LS", "m", "m²", "m³", "Lm", "kg", "Ton", "Bag", "Pallet", "Load", "Roll", "Box", "Ltr", "Hr", "Day", "Month", "Trip"];
   const KINDS = { Client: "Client", Supplier: "Supplier", Subcontractor: "Subcontractor", "Client & Supplier": "Client & Supplier" };
   const DEFAULT_SETTINGS = {
@@ -35,7 +35,8 @@
     vat_rate: "5", contact2_name: "", contact2_title: "Marketing and Operations Manager", contact2_phone: "", contact2_email: "", cash_limit: "10000", late_fee_pct: "2", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.\n7. Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor.\n8. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n9. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.\n10. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.",
     terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor.\n6. All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor.\n7. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n8. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.\n9. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.",
-    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.\n4. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.", terms_v4: 1,
+    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.\n4. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.",
+    terms_proforma: "1. This proforma invoice is issued against our accepted quotation and is not a tax invoice. The tax invoice will be issued on receipt of payment / delivery.\n2. Payment: as per the accepted quotation, by bank transfer or cheque in the name of the company.\n3. Prices and quantities are as per the accepted quotation; any change will be treated as a variation.\n4. Kindly quote the proforma invoice number in your payment reference.", terms_v4: 1,
     terms_inquiry: "1. Please quote your best unit prices in AED, excluding VAT.\n2. State delivery period, validity and payment terms.\n3. Attach product data sheets / certificates where applicable.\n4. Kindly reply by the date stated above.",
   };
 
@@ -135,6 +136,7 @@
     const s = DB.settings;
     if (type === "quotation") return s[`terms_${dept}_quotation`] || "";
     if (type === "invoice" || type === "inquiry") return s[`terms_${type}`] || "";
+    if (type === "proforma") return s.terms_proforma || DEFAULT_SETTINGS.terms_proforma || "";
     return "";
   }
 
@@ -165,13 +167,20 @@
     const src = getDoc(id);
     const d = {
       id: newId(), dept: src.dept, doc_type: newType, number: nextNumber(src.dept, newType), date: today(),
-      company_id: src.company_id, attention: src.attention, project: src.project, subject: src.subject, reference: src.number,
-      due_date: addDays(newType === "invoice" ? 30 : src.dept === "supply" ? 15 : 30), status: "Draft",
+      company_id: src.company_id, attention: src.attention, project: src.project, subject: src.subject,
+      reference: src.doc_type === "proforma" && src.reference ? `${src.reference} / ${src.number}` : src.number,
+      due_date: addDays(newType === "invoice" ? 30 : newType === "proforma" ? 7 : src.dept === "supply" ? 15 : 30), status: "Draft",
       discount: src.discount || 0, vat_rate: src.vat_rate, overhead_pct: 0, profit_pct: 0, paid_amount: 0,
       notes: src.notes, terms: defaultTerms(src.dept, newType), parent_id: src.id,
       items: src.items.map((it) => Object.assign({}, it, src.doc_type === "estimation" && newType !== "estimation"
         ? { rate: Math.round(estimationUnitPrice(src, it) * 100) / 100 } : {})),
     };
+    if (newType === "proforma") { // keep the payment line agreed in the quotation
+      const pay = (src.terms || "").split("\n").find((l) => /^\s*(\d+\.\s*)?Payment\s*:/i.test(l));
+      if (pay) d.terms = d.terms.split("\n").map((l) => /^\s*2\.\s*Payment\s*:/i.test(l) ? "2. " + pay.replace(/^\s*\d+\.\s*/, "") : l).join("\n");
+      if (src.doc_type === "quotation" && src.status !== "Accepted") src.status = "Accepted";
+    }
+    if (src.doc_type === "proforma" && newType === "invoice") src.status = "Invoiced";
     applyCashRule(d); DB.documents.push(d); save();
     return d.id;
   }
@@ -717,7 +726,7 @@
   window.makeDocFromMail = (id, dept, type) => {
     const m = MSG[id], c = ensureCompanyFromMail(m);
     const d = { id: newId(), dept, doc_type: type, number: nextNumber(dept, type), date: today(),
-      due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
+      due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, proforma: 7, invoice: 30 }[type]),
       company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
       status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
       paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractFromMail(m),
@@ -833,7 +842,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const d = getDoc(id); if (!d) return notFound();
     const c = company(d.company_id), t = d.doc_type, tt = computeTotals(d);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v ? esc(v) : "—"}</b></div>`;
-    const targets = { inquiry: ["estimation", "quotation"], estimation: ["quotation"], quotation: ["invoice"], invoice: [] }[t];
+    const targets = { inquiry: ["estimation", "quotation"], estimation: ["quotation"], quotation: ["proforma", "invoice"], proforma: ["invoice"], invoice: [] }[t];
     const items = d.items.map((it, i) => {
       let right = "", sub = `${it.qty} ${it.unit}`;
       if (t === "estimation") right = "Cost " + money((+it.material + +it.labour) * it.qty);
@@ -885,7 +894,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     if (id) { draft = JSON.parse(JSON.stringify(getDoc(id))); if (!draft) return notFound(); }
     else {
       draft = { dept, doc_type: type, number: nextNumber(dept, type), date: today(),
-        due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, invoice: 30 }[type]),
+        due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, proforma: 7, invoice: 30 }[type]),
         company_id: null, attention: "", project: "", subject: "", reference: "", status: "Draft", discount: 0,
         vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
         paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: [] };
@@ -989,7 +998,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   const CASH_MARK = "Cash (orders below AED";
   function cashLimit() { return +(DB.settings.cash_limit || 10000) || 10000; }
   function applyCashRule(d) {
-    if (!["quotation", "invoice"].includes(d.doc_type)) return false;
+    if (!["quotation", "proforma", "invoice"].includes(d.doc_type)) return false;
     const lim = cashLimit(), isCash = computeTotals(d).grand > 0 && computeTotals(d).grand < lim;
     const cashTxt = `Payment: ${CASH_MARK} ${money(lim).replace(/\.00$/, "")} are payable in cash).`;
     let lines = (d.terms || "").split("\n");
@@ -1214,7 +1223,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],
       ["Sender of quotations, emails & WhatsApp (e.g. Marketing)", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (optional)"]]],
     ];
-    const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
+    const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_proforma", "Proforma invoice terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
     return banner("Settings", "Letterhead, bank details and terms") + `<div class="pad narrow" id="settings">
       ${groups.map(([title, keys]) => `<h3>${title}</h3><div class="card grid-f">${keys.map(([k, l]) => `<label>${l}<input data-s="${k}" value="${esc(s[k])}" ${k === "arabic_name" ? 'dir="rtl"' : ""}></label>`).join("")}</div>`).join("")}
       <h3>Email message</h3><div class="card"><label>Words in { } are filled in automatically: {contact} {doctype} {number} {project} {signatory} {brand} {marketing}

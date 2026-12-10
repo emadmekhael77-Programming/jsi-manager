@@ -5,8 +5,8 @@
   const W = 210, H = 297, LM = 14, RM = 14, CW = W - LM - RM, TOP = 41, BOTTOM = H - 26;
   const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
 
-  const TITLES = { inquiry: "INQUIRY", estimation: "COST ESTIMATION", quotation: "QUOTATION", invoice: "TAX INVOICE" };
-  const SUBTITLES = { inquiry: "Request for Quotation", estimation: "Internal costing sheet – not for client", quotation: "Price offer", invoice: "" };
+  const TITLES = { inquiry: "INQUIRY", estimation: "COST ESTIMATION", quotation: "QUOTATION", proforma: "PROFORMA INVOICE", invoice: "TAX INVOICE" };
+  const SUBTITLES = { inquiry: "Request for Quotation", estimation: "Internal costing sheet – not for client", quotation: "Price offer", proforma: "Not a tax invoice – issued against accepted quotation", invoice: "" };
   const DIVISION = { supply: "SUPPLY DIVISION", contracting: "CONTRACTING DIVISION" };
   const EST_COLS = { supply: ["Purchase", "Transport"], contracting: ["Material", "Labour"] };
 
@@ -128,7 +128,7 @@
 
     // ---- to block (left) + meta table (right)
     const c = company || {};
-    const toLabel = { inquiry: "TO (SUPPLIER / SUBCONTRACTOR)", invoice: "BILL TO", estimation: "CLIENT", quotation: "QUOTATION TO" }[t];
+    const toLabel = { inquiry: "TO (SUPPLIER / SUBCONTRACTOR)", invoice: "BILL TO", estimation: "CLIENT", quotation: "QUOTATION TO", proforma: "BILL TO" }[t];
     let ly = y;
     const leftW = CW * 0.56;
     doc.setTextColor(...GOLD); doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.text(toLabel, LM, ly + 2); ly += 6.5;
@@ -152,10 +152,10 @@
     if (contact) { doc.text(contact, LM, ly); ly += 4; }
     if (c.trn) { doc.text("TRN: " + c.trn, LM, ly); ly += 4; }
 
-    const dueLabel = { inquiry: "Reply By", estimation: "Target Date", quotation: "Valid Until", invoice: "Due Date" }[t];
-    const noLabel = { inquiry: "Inquiry No.", estimation: "Estimate No.", quotation: "Quotation No.", invoice: "Invoice No." }[t];
+    const dueLabel = { inquiry: "Reply By", estimation: "Target Date", quotation: "Valid Until", proforma: "Payment Due", invoice: "Due Date" }[t];
+    const noLabel = { inquiry: "Inquiry No.", estimation: "Estimate No.", quotation: "Quotation No.", proforma: "Proforma No.", invoice: "Invoice No." }[t];
     const meta = [[noLabel, d.number], ["Date", niceDate(d.date)]];
-    if (d.reference) meta.push(["Your / Our Ref.", d.reference]);
+    if (d.reference) meta.push([t === "proforma" ? "Quotation Ref." : "Your / Our Ref.", d.reference]);
     if (d.due_date) meta.push([dueLabel, niceDate(d.due_date)]);
     if (d.project) meta.push(["Project", d.project]);
     if (t === "invoice" && st.trn) meta.push(["Supplier TRN", st.trn]);
@@ -297,7 +297,7 @@
     }
     if (d.notes) { const b = box("NOTES", d.notes, LM, CW, 8.8); need(b.h); b.draw(y); y += b.h + 5; }
     const termsTitle = t === "inquiry" ? "INSTRUCTIONS TO SUPPLIER" : "TERMS & CONDITIONS";
-    const hasBank = t === "invoice" && (st.bank_account_no || st.bank_iban);
+    const hasBank = (t === "invoice" || t === "proforma") && (st.bank_account_no || st.bank_iban);
     if (hasBank) {
       const bankTxt = [["Bank", st.bank_name], ["Account Name", st.bank_account_name], ["Account No.", st.bank_account_no], ["Account Type", st.bank_account_type], ["IBAN", st.bank_iban], ["SWIFT", st.bank_swift]]
         .filter((r) => r[1]).map((r) => `${r[0]}: ${r[1]}`).join("\n");
@@ -332,6 +332,7 @@
       sig(L, `For ${st.brand}`, st.signatory || "", "Authorised Signature & Stamp");
       if (t === "quotation") sig(R, "Client Acceptance", "Name / Signature / Stamp", "Date:");
       if (t === "invoice") sig(R, "Received By", "Name / Signature / Stamp", "Date:");
+      if (t === "proforma") sig(R, "Client Confirmation", "Name / Signature / Stamp", "Date:");
     }
     y += stamp ? 20 : 16;
     if (st.contact2_name && t !== "estimation") {
@@ -347,6 +348,7 @@
       doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...NAVY);
       doc.text(line, W / 2, y, { align: "center" }); y += 5;
     }
+    if (t === "proforma") { doc.setFontSize(7.6); doc.setTextColor(...GREY); doc.setFont("helvetica", "normal"); doc.text("This is a proforma invoice for payment purposes only and is not a tax invoice.", W / 2, y, { align: "center" }); }
     if (t === "invoice") { doc.setFontSize(7.6); doc.setTextColor(...GREY); doc.setFont("helvetica", "normal"); doc.text("This is a computer-generated tax invoice.", W / 2, y, { align: "center" }); }
 
     // ---- attachment pages: up to two photos per page, each with its caption
