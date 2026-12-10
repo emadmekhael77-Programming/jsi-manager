@@ -33,19 +33,44 @@
     profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     vat_rate: "5", cash_limit: "10000", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
-    terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.",
-    terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Authority approvals and fees are excluded unless stated.\n6. Any work outside the above scope will be treated as a variation.",
-    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above.\n3. Kindly quote the invoice number in your payment reference.",
+    terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.\n7. Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor.\n8. Payment is due from the invoice date and is not subject to or dependent on consultant approval.",
+    terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor.\n6. All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor.\n7. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n8. Any work outside the above scope will be treated as a variation.",
+    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.", terms_v2: 1,
     terms_inquiry: "1. Please quote your best unit prices in AED, excluding VAT.\n2. State delivery period, validity and payment terms.\n3. Attach product data sheets / certificates where applicable.\n4. Kindly reply by the date stated above.",
   };
+
+  // terms upgrade (Dec 2026): old default text is replaced; customised text gets the new clauses appended
+  const OLD_TERMS = { terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.", terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Authority approvals and fees are excluded unless stated.\n6. Any work outside the above scope will be treated as a variation.", terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above.\n3. Kindly quote the invoice number in your payment reference." };
+  const NEW_CLAUSES = {
+    terms_supply_quotation: [["vertical or horizontal", "Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor."],
+      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."]],
+    terms_contracting_quotation: [["scaffolding", "Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor."],
+      ["noc", "All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor."],
+      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."]],
+    terms_invoice: [["consultant approval", "Payment is counted from the invoice date and is not subject to or dependent on consultant approval."]],
+  };
+  function upgradeTerms(st) {
+    let changed = false;
+    for (const k of Object.keys(NEW_CLAUSES)) {
+      if (st[k] === OLD_TERMS[k]) { st[k] = DEFAULT_SETTINGS[k]; changed = true; continue; }
+      let lines = (st[k] || "").split("\n").filter((l) => l.trim());
+      for (const [mark, txt] of NEW_CLAUSES[k]) if (!lines.some((l) => l.toLowerCase().includes(mark))) {
+        const n = lines.filter((l) => /^\s*\d+\./.test(l)).length; lines.push(`${n + 1}. ${txt}`); changed = true;
+      }
+      st[k] = lines.join("\n");
+    }
+    return changed;
+  }
 
   // ------------------------------------------------------------------ storage
   let DB;
   function load() {
     try { DB = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { DB = null; }
     if (!DB) DB = { companies: [], documents: [], settings: {}, nextId: 1 };
+    const savedTermsV2 = !!(DB.settings && DB.settings.terms_v2) || !(DB.settings && DB.settings.terms_invoice);
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {});
     if (!DB.settings.google_client_id) DB.settings.google_client_id = DEFAULT_SETTINGS.google_client_id;
+    if (!savedTermsV2) { upgradeTerms(DB.settings); DB.settings.terms_v2 = 1; DB.settings_u = Date.now(); }
     DB.deleted = DB.deleted || { companies: {}, documents: {} };
     for (const kind of ["companies", "documents"]) for (const r of DB[kind]) if (!r._u) r._u = 1;
     buildSnap();
@@ -1035,7 +1060,10 @@ Tel: ${esc(st.phone)}</textarea></label>
       DB[kind] = [...map.values()].filter((r) => !(del[kind][r.id] >= (r._u || 0)));
     }
     DB.deleted = del;
-    if ((rem.settings_u || 0) > (DB.settings_u || 0)) { DB.settings = Object.assign({}, DEFAULT_SETTINGS, rem.settings); DB.settings_u = rem.settings_u; }
+    if ((rem.settings_u || 0) > (DB.settings_u || 0)) {
+      DB.settings = Object.assign({}, DEFAULT_SETTINGS, rem.settings); DB.settings_u = rem.settings_u;
+      if (!(rem.settings || {}).terms_v2 && upgradeTerms(DB.settings)) { DB.settings.terms_v2 = 1; DB.settings_u = Date.now(); SYNC.dirty = true; }
+    }
     const la = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) { return null; } })();
     if (rem.auth && rem.auth.hash && (rem.auth.t || 0) > ((la && la.t) || 0)) localStorage.setItem(AUTH_KEY, JSON.stringify(rem.auth));
     // two users may have created the same number at the same time: renumber the newer draft
