@@ -32,7 +32,7 @@
     mail_from: "info@jsi-com.net", mail_cc: "", google_client_id: "1004328871969-8r4260tpa2u925kvqu8keva6plo4svte.apps.googleusercontent.com", suggest_markup: "15",
     profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
-    vat_rate: "5", cash_limit: "10000", late_fee_pct: "2", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
+    vat_rate: "5", contact2_name: "", contact2_title: "Marketing and Operations Manager", contact2_phone: "", contact2_email: "", cash_limit: "10000", late_fee_pct: "2", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
     terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.\n7. Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor.\n8. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n9. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.\n10. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.",
     terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor.\n6. All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor.\n7. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n8. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.\n9. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.",
     terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.\n4. Any delay in payment beyond the agreed payment terms will incur a late payment charge of 2% per month on the overdue amount.", terms_v4: 1,
@@ -319,12 +319,17 @@
   }
 
   // ------------------------------------------------------------------ email
+  function contact2Line(st) {
+    st = st || DB.settings; if (!st.contact2_name) return "";
+    return [`${st.contact2_name}${st.contact2_title ? " – " + st.contact2_title : ""}`, st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("  |  ");
+  }
+  const withContact2 = (txt, tpl) => (DB.settings.contact2_name && !/\{marketing\}/.test(tpl) ? txt + "\n\nFor any queries, please contact:\n" + contact2Line() : txt);
   function fillTemplate(tpl, d, c) {
     const st = DB.settings;
     const map = { contact: (c && c.contact_person) || "Sir / Madam", doctype: TYPE_EN[d.doc_type].toLowerCase() === "inquiry" ? "inquiry / request for quotation" : TYPE_EN[d.doc_type].toLowerCase(),
       number: d.number, project: d.project ? ` for ${d.project}` : "", signatory: st.signatory || "", brand: st.brand || "",
-      phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "" };
-    return tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+      phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
+    return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
   }
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   window.emailDoc = function (id) {
@@ -409,8 +414,9 @@
   function profileText(c) {
     const st = DB.settings;
     const map = { contact: (c && c.contact_person) || "Sir / Madam", brand: st.brand || "", signatory: st.signatory || "",
-      phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "" };
-    return (st.profile_msg || DEFAULT_SETTINGS.profile_msg).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+      phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
+    const tpl = st.profile_msg || DEFAULT_SETTINGS.profile_msg;
+    return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
   }
   window.sendProfile = function (cid) {
     const st = DB.settings;
@@ -603,7 +609,7 @@ Thank you for your email. Please find attached our documents as requested.
 Best regards,
 ${esc(st.signatory)}
 ${esc(st.brand)}
-Tel: ${esc(st.phone)}</textarea></label>
+Tel: ${esc(st.phone)}${st.contact2_name ? esc("\n\nFor any queries, please contact:\n" + contact2Line(st)) : ""}</textarea></label>
       <p><b>Attachments (pick one or more documents):</b></p>
       <div class="pick">${docs.map((d) => `<label class="pickrow"><input type="checkbox" value="${d.id}" ${d.mail && d.mail.threadId === m.threadId ? "checked" : ""}>
         <span>${TYPE_ICON[d.doc_type]} ${ltr(d.number)} – ${esc((company(d.company_id) || {}).name || "")}</span></label>`).join("") || '<small class="muted">No documents yet. Create a quotation first with "Create document from this email".</small>'}</div>
@@ -1024,11 +1030,12 @@ Tel: ${esc(st.phone)}</textarea></label>
       ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
       ["Price list & payment", [["suggest_markup", "Markup on purchase price for suggestions %"], ["cash_limit", "Cash orders below (AED, incl. VAT)"], ["late_fee_pct", "Late payment charge (% per month)"]]],
       ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],
+      ["Contact person on quotations & emails", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (optional)"]]],
     ];
     const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
     return banner("Settings", "Letterhead, bank details and terms") + `<div class="pad narrow" id="settings">
       ${groups.map(([title, keys]) => `<h3>${title}</h3><div class="card grid-f">${keys.map(([k, l]) => `<label>${l}<input data-s="${k}" value="${esc(s[k])}" ${k === "arabic_name" ? 'dir="rtl"' : ""}></label>`).join("")}</div>`).join("")}
-      <h3>Email message</h3><div class="card"><label>Words in { } are filled in automatically: {contact} {doctype} {number} {project} {signatory} {brand}
+      <h3>Email message</h3><div class="card"><label>Words in { } are filled in automatically: {contact} {doctype} {number} {project} {signatory} {brand} {marketing}
         <textarea data-s="mail_body" rows="9" dir="ltr">${esc(s.mail_body)}</textarea></label></div>
       <h3>Company profile message (WhatsApp / Email)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
         <textarea data-s="profile_msg" rows="9" dir="ltr">${esc(s.profile_msg)}</textarea></label></div>
