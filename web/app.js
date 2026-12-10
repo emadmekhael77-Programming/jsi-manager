@@ -856,7 +856,6 @@ Tel: ${esc(st.phone)}</textarea></label>
         ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}</div>
       <div class="actions">
         <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 Share PDF</button>
-        <button class="btn wa" onclick="whatsappDoc(${d.id})">🟢 WhatsApp</button>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
         <button class="btn ghost" onclick="pdfFor(${d.id},'view')">👁️ View PDF</button>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
