@@ -881,6 +881,12 @@ Tel: ${esc(st.phone)}</textarea></label>
         <textarea data-s="mail_body" rows="9" dir="ltr">${esc(s.mail_body)}</textarea></label></div>
       <h3>Company profile message (WhatsApp / Email)</h3><div class="card"><label>{contact} {company} {signatory} {brand} {phone} {email} {web}
         <textarea data-s="profile_msg" rows="9" dir="ltr">${esc(s.profile_msg)}</textarea></label></div>
+      <h3>Company stamp</h3><div class="card">
+        ${s.stamp_img ? `<img src="${s.stamp_img}" alt="stamp" class="stamp-prev">` : '<small class="muted">No stamp yet. Upload a PNG of the stamp (transparent background looks best).</small>'}
+        <label>Put the stamp on quotations, invoices and inquiries<select data-s="stamp_on"><option value="yes" ${s.stamp_on !== "no" ? "selected" : ""}>Yes</option><option value="no" ${s.stamp_on === "no" ? "selected" : ""}>No</option></select></label>
+        <div class="wrap"><label class="btn ghost">📥 Upload stamp image<input type="file" accept="image/*" hidden onchange="setStamp(this.files[0])"></label>
+        ${s.stamp_img ? '<button class="btn danger-ghost" onclick="setStamp(null)">🗑️ Remove stamp</button>' : ""}</div>
+        <small class="muted">The stamp is saved inside the app data and shared with your team through the company Google Drive. It is never put on the public website.</small></div>
       <h3>Default terms</h3><div class="card">${terms.map(([k, l]) => `<label>${l}<textarea data-s="${k}" rows="5" dir="ltr">${esc(s[k])}</textarea></label>`).join("")}</div>
       <div class="savebar"><button class="btn navy big" onclick="saveSettings()">💾 Save Settings</button></div>
       <h3>Tools</h3><div class="card tools">
@@ -896,6 +902,18 @@ Tel: ${esc(st.phone)}</textarea></label>
       <p class="muted center">JSI Manager v1.5 – Data is shared with the team through the company Google Drive (tap the ☁️ sync button). A backup file is still a good idea.</p></div>`;
   }
   window.saveSettings = () => { document.querySelectorAll("[data-s]").forEach((el) => (DB.settings[el.dataset.s] = el.value)); save(); toast("Settings saved ✓"); };
+  window.setStamp = (file) => {
+    if (!file) { DB.settings.stamp_img = ""; save(); toast("Stamp removed"); return render(); }
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const n = 400, c = document.createElement("canvas"), k = Math.min(1, n / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      DB.settings.stamp_img = c.toDataURL("image/png"); save(); toast("Stamp saved ✓"); render();
+    };
+    img.onerror = () => toast("Could not read that image", true);
+    img.src = url;
+  };
   window.letterheadPdf = async () => { const p = await window.JSIPDF.makeLetterhead(DB.settings); deliverPdf(p, "JSI-Letterhead.pdf", "share"); };
   window.exportBackup = async () => {
     const name = `JSI-Backup-${today()}.json`;

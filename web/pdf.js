@@ -306,9 +306,10 @@
       need(h); bb.draw(y); if (tb) tb.draw(y); y += h + 5;
     } else if (d.terms) { const b = box(termsTitle, d.terms, LM, CW, 7.6); need(b.h); b.draw(y); y += b.h + 5; }
 
-    // ---- signatures
-    need(24);
-    y += 10;
+    // ---- signatures (company stamp over the left signature, when one is set in Settings)
+    const stamp = st.stamp_img && st.stamp_on !== "no" && t !== "estimation" ? st.stamp_img : null;
+    need(stamp ? 30 : 24);
+    y += stamp ? 14 : 10;
     function sig(cx, top, name, title) {
       doc.setDrawColor(...NAVY); doc.setLineWidth(0.25); doc.line(cx - 31, y, cx + 31, y);
       doc.setFontSize(7.6); doc.setTextColor(...GREY);
@@ -319,11 +320,12 @@
     const L = LM + CW / 4, R = LM + CW * 3 / 4;
     if (t === "estimation") { sig(L, "Prepared By", "", "Date:"); sig(R, "Approved By", "", "Date:"); }
     else {
+      if (stamp) { try { doc.addImage(stamp, "PNG", L + 19, y - 14, 26, 26, "jsistamp", "FAST", -8); } catch (e) { console.warn("stamp", e); } }
       sig(L, `For ${st.brand}`, st.signatory || "", "Authorised Signature & Stamp");
       if (t === "quotation") sig(R, "Client Acceptance", "Name / Signature / Stamp", "Date:");
       if (t === "invoice") sig(R, "Received By", "Name / Signature / Stamp", "Date:");
     }
-    y += 16;
+    y += stamp ? 20 : 16;
     if (t === "invoice") { doc.setFontSize(7.6); doc.setTextColor(...GREY); doc.setFont("helvetica", "normal"); doc.text("This is a computer-generated tax invoice.", W / 2, y, { align: "center" }); }
 
     // ---- letterhead on every page
