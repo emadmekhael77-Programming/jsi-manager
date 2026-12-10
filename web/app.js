@@ -49,6 +49,16 @@
       ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."]],
     terms_invoice: [["consultant approval", "Payment is counted from the invoice date and is not subject to or dependent on consultant approval."]],
   };
+  function addClauses(text, list) {
+    const lines = (text || "").split("\n").filter((l) => l.trim());
+    let added = 0;
+    for (const [mark, txt] of list) if (!lines.some((l) => l.toLowerCase().includes(mark))) {
+      const n = Math.max(0, ...lines.map((l) => +((l.match(/^\s*(\d+)\./) || [])[1] || 0))); lines.push(`${n + 1}. ${txt}`); added++;
+    }
+    return { text: lines.join("\n"), added };
+  }
+  const clausesFor = (d, full) => d.doc_type === "invoice" ? NEW_CLAUSES.terms_invoice
+    : (full || d.dept === "contracting" ? NEW_CLAUSES.terms_contracting_quotation : NEW_CLAUSES.terms_supply_quotation);
   function upgradeTerms(st) {
     let changed = false;
     for (const k of Object.keys(NEW_CLAUSES)) {
@@ -71,6 +81,13 @@
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {});
     if (!DB.settings.google_client_id) DB.settings.google_client_id = DEFAULT_SETTINGS.google_client_id;
     if (!savedTermsV2) { upgradeTerms(DB.settings); DB.settings.terms_v2 = 1; DB.settings_u = Date.now(); }
+    if (!DB.docs_terms_v2) { // add the new site / payment conditions to draft quotations and invoices
+      for (const d of DB.documents) if (["quotation", "invoice"].includes(d.doc_type) && d.status === "Draft") {
+        const r = addClauses(d.terms, clausesFor(d, /appl|install|fix|paint|work|erect/i.test((d.subject || "") + " " + (d.project || ""))));
+        if (r.added) { d.terms = r.text; d._u = Date.now(); }
+      }
+      DB.docs_terms_v2 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
+    }
     DB.deleted = DB.deleted || { companies: {}, documents: {} };
     for (const kind of ["companies", "documents"]) for (const r of DB[kind]) if (!r._u) r._u = 1;
     buildSnap();
@@ -654,6 +671,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       ${money_}
       <h3>Notes & Terms</h3><div class="card">
         <label>Notes (shown on the PDF)<textarea data-k="notes" rows="2">${esc(d.notes)}</textarea></label>
+        ${["quotation", "invoice"].includes(t) ? `<div class="row end nomb"><button class="btn ghost" onclick="addSiteTerms()">＋ Add site & payment conditions</button></div>` : ""}
         <label>${t === "inquiry" ? "Instructions to supplier" : "Terms & Conditions"}<textarea data-k="terms" rows="5" dir="ltr">${esc(d.terms)}</textarea></label></div>
       <div class="savebar"><button class="btn ghost" onclick="history.back()">Cancel</button><button class="btn gold big" onclick="saveDraft('email')">📧 Save & Email</button><button class="btn navy big" onclick="saveDraft()">💾 Save Document</button></div></div>`;
   }
@@ -748,6 +766,12 @@ Tel: ${esc(st.phone)}</textarea></label>
       draft.items = draft.items.filter((it) => (it.description || "").trim()).concat(found);
       renderItems(); toast(`Added ${found.length} items from the email${priced ? `, ${priced} priced` : ""}`);
     } catch (e) { toast("Could not read the email: " + e.message, true); }
+  };
+  window.addSiteTerms = () => {
+    const ta = document.querySelector('[data-k="terms"]'); if (ta) draft.terms = ta.value;
+    const r = addClauses(draft.terms, clausesFor(draft, true));
+    draft.terms = r.text; if (ta) ta.value = r.text;
+    toast(r.added ? `Added ${r.added} conditions` : "These conditions are already in the terms");
   };
   window.addItem = () => { draft.items.push({ description: "", unit: "Nos", qty: 1, rate: 0, material: 0, labour: 0 }); renderItems();
     const all = document.querySelectorAll('#items textarea'); if (all.length) all[all.length - 1].focus(); };
