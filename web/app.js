@@ -33,9 +33,9 @@
     profile_msg: "Dear {contact},\n\nGreetings from {brand}.\n\nPlease find attached our company profile, covering our interior design, fit-out and building materials supply services.\n\nWe would be glad to support your upcoming projects and look forward to working with you.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     mail_body: "Dear {contact},\n\nPlease find attached our {doctype} No. {number}{project}.\n\nShould you need any clarification, please do not hesitate to contact us.\n\nBest regards,\n{signatory}\n{brand}\nTel: {phone}  |  {email}\n{web}",
     vat_rate: "5", cash_limit: "10000", signatory: "Ayman Zakry Said Rezk", signatory_title: "General Manager",
-    terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.\n7. Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor.\n8. Payment is due from the invoice date and is not subject to or dependent on consultant approval.",
-    terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor.\n6. All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor.\n7. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n8. Any work outside the above scope will be treated as a variation.",
-    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.", terms_v2: 1,
+    terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.\n7. Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor.\n8. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n9. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.",
+    terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor.\n6. All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor.\n7. Payment is due from the invoice date and is not subject to or dependent on consultant approval.\n8. This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation.",
+    terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above, counted from the invoice date, and is not subject to or dependent on consultant approval.\n3. Kindly quote the invoice number in your payment reference.", terms_v3: 1,
     terms_inquiry: "1. Please quote your best unit prices in AED, excluding VAT.\n2. State delivery period, validity and payment terms.\n3. Attach product data sheets / certificates where applicable.\n4. Kindly reply by the date stated above.",
   };
 
@@ -43,16 +43,20 @@
   const OLD_TERMS = { terms_supply_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 15 days from the date of this quotation.\n3. Delivery: within 3–5 working days from confirmed LPO, subject to stock.\n4. Payment: 50% advance with LPO, balance on delivery.\n5. Prices are for delivery to site in Dubai; other Emirates on request.\n6. Offloading at site is by the client unless stated otherwise.", terms_contracting_quotation: "1. Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\n2. Validity: 30 days from the date of this quotation.\n3. Payment: 40% advance, 50% progressive against work done, 10% on handover.\n4. Completion period to be agreed on confirmation; site must be ready and accessible.\n5. Authority approvals and fees are excluded unless stated.\n6. Any work outside the above scope will be treated as a variation.", terms_invoice: "1. Please make payment by bank transfer or cheque in the name of the company.\n2. Payment is due within the period stated above.\n3. Kindly quote the invoice number in your payment reference." };
   const NEW_CLAUSES = {
     terms_supply_quotation: [["vertical or horizontal", "Any additional vertical or horizontal movement of materials on site (lifting, shifting, distribution to floors) is by the Main Contractor."],
-      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."]],
+      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."],
+      ["as per the item descriptions", "This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation."]],
     terms_contracting_quotation: [["scaffolding", "Scaffolding, access equipment and any additional vertical or horizontal movement of materials on site are by the Main Contractor."],
       ["noc", "All NOCs and authority approvals, including their fees, are the responsibility of the Main Contractor."],
-      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."]],
+      ["consultant approval", "Payment is due from the invoice date and is not subject to or dependent on consultant approval."],
+      ["as per the item descriptions", "This offer covers only the specified items as per the item descriptions and attachments; any change will be treated as a variation."]],
     terms_invoice: [["consultant approval", "Payment is counted from the invoice date and is not subject to or dependent on consultant approval."]],
   };
   function addClauses(text, list) {
     const lines = (text || "").split("\n").filter((l) => l.trim());
     let added = 0;
     for (const [mark, txt] of list) if (!lines.some((l) => l.toLowerCase().includes(mark))) {
+      const rep = mark === "as per the item descriptions" ? lines.findIndex((l) => /outside the above scope/i.test(l)) : -1;
+      if (rep >= 0) { lines[rep] = (lines[rep].match(/^\s*\d+\.\s*/) || [""])[0] + txt; added++; continue; }
       const n = Math.max(0, ...lines.map((l) => +((l.match(/^\s*(\d+)\./) || [])[1] || 0))); lines.push(`${n + 1}. ${txt}`); added++;
     }
     return { text: lines.join("\n"), added };
@@ -77,16 +81,16 @@
   function load() {
     try { DB = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { DB = null; }
     if (!DB) DB = { companies: [], documents: [], settings: {}, nextId: 1 };
-    const savedTermsV2 = !!(DB.settings && DB.settings.terms_v2) || !(DB.settings && DB.settings.terms_invoice);
+    const savedTermsV2 = !!(DB.settings && DB.settings.terms_v3) || !(DB.settings && DB.settings.terms_invoice);
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {});
     if (!DB.settings.google_client_id) DB.settings.google_client_id = DEFAULT_SETTINGS.google_client_id;
-    if (!savedTermsV2) { upgradeTerms(DB.settings); DB.settings.terms_v2 = 1; DB.settings_u = Date.now(); }
-    if (!DB.docs_terms_v2) { // add the new site / payment conditions to draft quotations and invoices
+    if (!savedTermsV2) { upgradeTerms(DB.settings); DB.settings.terms_v3 = 1; DB.settings_u = Date.now(); }
+    if (!DB.docs_terms_v3) { // add the new site / payment conditions to draft quotations and invoices
       for (const d of DB.documents) if (["quotation", "invoice"].includes(d.doc_type) && d.status === "Draft") {
         const r = addClauses(d.terms, clausesFor(d, /appl|install|fix|paint|work|erect/i.test((d.subject || "") + " " + (d.project || ""))));
         if (r.added) { d.terms = r.text; d._u = Date.now(); }
       }
-      DB.docs_terms_v2 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
+      DB.docs_terms_v3 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
     }
     DB.deleted = DB.deleted || { companies: {}, documents: {} };
     for (const kind of ["companies", "documents"]) for (const r of DB[kind]) if (!r._u) r._u = 1;
@@ -768,7 +772,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       ${money_}
       <h3>Notes & Terms</h3><div class="card">
         <label>Notes (shown on the PDF)<textarea data-k="notes" rows="2">${esc(d.notes)}</textarea></label>
-        ${["quotation", "invoice"].includes(t) ? `<div class="row end nomb"><button class="btn ghost" onclick="addSiteTerms()">＋ Add site & payment conditions</button></div>` : ""}
+        ${["quotation", "invoice"].includes(t) ? `<div class="row end nomb"><button class="btn ghost" onclick="addSiteTerms()">＋ Add standard conditions</button></div>` : ""}
         <label>${t === "inquiry" ? "Instructions to supplier" : "Terms & Conditions"}<textarea data-k="terms" rows="5" dir="ltr">${esc(d.terms)}</textarea></label></div>
       <div class="savebar"><button class="btn ghost" onclick="history.back()">Cancel</button><button class="btn gold big" onclick="saveDraft('email')">📧 Save & Email</button><button class="btn navy big" onclick="saveDraft()">💾 Save Document</button></div></div>`;
   }
@@ -1183,7 +1187,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     DB.deleted = del;
     if ((rem.settings_u || 0) > (DB.settings_u || 0)) {
       DB.settings = Object.assign({}, DEFAULT_SETTINGS, rem.settings); DB.settings_u = rem.settings_u;
-      if (!(rem.settings || {}).terms_v2 && upgradeTerms(DB.settings)) { DB.settings.terms_v2 = 1; DB.settings_u = Date.now(); SYNC.dirty = true; }
+      if (!(rem.settings || {}).terms_v3 && upgradeTerms(DB.settings)) { DB.settings.terms_v3 = 1; DB.settings_u = Date.now(); SYNC.dirty = true; }
     }
     const la = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) { return null; } })();
     if (rem.auth && rem.auth.hash && (rem.auth.t || 0) > ((la && la.t) || 0)) localStorage.setItem(AUTH_KEY, JSON.stringify(rem.auth));
