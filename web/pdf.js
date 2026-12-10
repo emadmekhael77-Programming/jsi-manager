@@ -156,6 +156,7 @@
     const noLabel = { inquiry: "Inquiry No.", estimation: "Estimate No.", quotation: "Quotation No.", proforma: "Proforma No.", invoice: "Invoice No." }[t];
     const meta = [[noLabel, d.number], ["Date", niceDate(d.date)]];
     if (d.reference) meta.push([t === "proforma" ? "Quotation Ref." : "Your / Our Ref.", d.reference]);
+    if (d.lpo_no) meta.push(["LPO No.", d.lpo_no]);
     if (d.due_date) meta.push([dueLabel, niceDate(d.due_date)]);
     if (d.project) meta.push(["Project", d.project]);
     if (t === "invoice" && st.trn) meta.push(["Supplier TRN", st.trn]);

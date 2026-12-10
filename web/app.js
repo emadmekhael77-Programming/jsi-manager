@@ -168,7 +168,7 @@
     const d = {
       id: newId(), dept: src.dept, doc_type: newType, number: nextNumber(src.dept, newType), date: today(),
       company_id: src.company_id, attention: src.attention, project: src.project, subject: src.subject,
-      reference: src.doc_type === "proforma" && src.reference ? `${src.reference} / ${src.number}` : src.number,
+      reference: src.doc_type === "proforma" && src.reference ? `${src.reference} / ${src.number}` : src.number, lpo_no: src.lpo_no || "",
       due_date: addDays(newType === "invoice" ? 30 : newType === "proforma" ? 7 : src.dept === "supply" ? 15 : 30), status: "Draft",
       discount: src.discount || 0, vat_rate: src.vat_rate, overhead_pct: 0, profit_pct: 0, paid_amount: 0,
       notes: src.notes, terms: defaultTerms(src.dept, newType), parent_id: src.id,
@@ -823,7 +823,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const q = listSearch[dept].toLowerCase();
     const docs = DB.documents.filter((d) => d.dept === dept && d.doc_type === type).filter((d) => {
       if (!q) return true; const c = company(d.company_id);
-      return [d.number, c && c.name, d.project, d.subject].some((x) => (x || "").toLowerCase().includes(q));
+      return [d.number, c && c.name, d.project, d.subject, d.lpo_no, d.reference].some((x) => (x || "").toLowerCase().includes(q));
     }).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
     const total = docs.reduce((s, d) => s + computeTotals(d).grand, 0);
     return banner(DEPT_AR[dept] + " Department", `${DEPT_AR[dept]} • ${TYPE_PL[type]}`) + `<div class="pad">
@@ -862,7 +862,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     return `<div class="pad narrow">
       <div class="card"><div class="row"><small class="gold grow">${TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
         <h2>${ltr(d.number)}</h2>
-        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}</div>
+        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}</div>
       <div class="actions">
         <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 Share PDF</button>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
@@ -917,7 +917,8 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div id="attnChips" class="chips"></div>
         <div class="grid-f">${f("attention", "Attention (Attn)")}${f("number", "Document No.", 'dir="ltr"')}
           ${f("date", "Date", 'type="date"')}${f("due_date", DUE_AR[t], 'type="date"')}
-          ${f("project", "Project")}${f("reference", "Reference (LPO / quote no.)")}</div>
+          ${f("project", "Project")}${f("reference", t === "proforma" || t === "invoice" ? "Reference (quotation no.)" : "Reference (quote no.)")}
+          ${["quotation", "proforma", "invoice"].includes(t) ? f("lpo_no", "Client LPO No.", 'dir="ltr"') : ""}</div>
         ${f("subject", "Subject")}
         <label>Status<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
       <div class="row"><h3 class="grow">Items</h3>${d.mail && d.mail.id ? `<button class="btn ghost" onclick="itemsFromMail()">📥 Items from email</button>` : ""}<button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
