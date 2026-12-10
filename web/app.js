@@ -394,6 +394,46 @@
     } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); }
   }
 
+  window.whatsappDoc = (id) => {
+    const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
+    const n = (d.attachments || []).length;
+    const text = `Dear ${c.contact_person || d.attention || "Sir / Madam"},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${st.signatory || ""}\n${st.brand}${st.contact2_name ? "\n\nFor any queries: " + contact2Line(st) : ""}`;
+    const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
+    modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
+      <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc(c.phone || "")}" placeholder="+971 50 000 0000"></label>
+      <label>Message<textarea id="w_body" rows="7" dir="ltr">${esc(text)}</textarea></label>
+      <div class="wrap">
+        ${canFiles ? `<button class="btn wa" id="w_share">🟢 Share PDF${n ? " + files" : ""} to WhatsApp</button>` : ""}
+        <button class="btn ${canFiles ? "wa-ghost" : "wa"}" id="w_web">💻 WhatsApp Web / Desktop</button></div>
+      <small class="muted">${canFiles ? "«Share» opens the share list: pick WhatsApp, then the contact. " : ""}«WhatsApp Web / Desktop» downloads the PDF${n ? " and files" : ""} and opens the chat with the number and the message: drag the downloaded file into the chat and send.</small>
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
+    const files = async () => {
+      const p = await window.JSIPDF.makePdf(d, st, c);
+      return [new File([p.output("blob")], `${d.number}.pdf`, { type: "application/pdf" }), ...(await attFiles(d))];
+    };
+    const keepPhone = () => { const v = $("#w_ph").value.trim(); if (v && !c.phone && c.id) { c.phone = v; save(); } };
+    if ($("#w_share")) $("#w_share").onclick = async () => {
+      keepPhone(); toast("Preparing PDF…");
+      try {
+        const all = await files();
+        if (navigator.clipboard) { try { await navigator.clipboard.writeText($("#w_body").value); } catch (e) {} }
+        await navigator.share({ files: all, text: $("#w_body").value }); markSent(d); closeModal();
+      } catch (e) { if (e.name !== "AbortError") toast("Could not share: " + e.message, true); }
+    };
+    $("#w_web").onclick = async () => {
+      keepPhone();
+      const ph = waNumber($("#w_ph").value), msg = $("#w_body").value;
+      const win = window.open("about:blank", "_blank"); // opened now so the browser does not block it
+      toast("Preparing PDF…");
+      try {
+        for (const f of await files()) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+        const url = (ph ? `https://wa.me/${ph}` : "https://wa.me/") + "?text=" + encodeURIComponent(msg);
+        if (win) win.location.href = url; else window.open(url, "_blank");
+        markSent(d); closeModal(); toast("PDF downloaded – drag it into the WhatsApp chat");
+      } catch (e) { if (win) win.close(); toast("Could not prepare: " + e.message, true); }
+    };
+  };
+
   // ------------------------------------------------------------------ company profile (WhatsApp / email)
   const PROFILE_FILE = "docs/JSI-Company-Profile.pdf", PROFILE_NAME = "JSI-Design-Fit-and-Supply-Company-Profile.pdf";
   const profileUrl = () => new URL(PROFILE_FILE, location.href).href;
@@ -720,6 +760,7 @@ Tel: ${esc(st.phone)}${st.contact2_name ? esc("\n\nFor any queries, please conta
         ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}</div>
       <div class="actions">
         <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 Share PDF</button>
+        <button class="btn wa" onclick="whatsappDoc(${d.id})">🟢 WhatsApp</button>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
         <button class="btn ghost" onclick="pdfFor(${d.id},'view')">👁️ View PDF</button>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>

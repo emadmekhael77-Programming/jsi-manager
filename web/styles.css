@@ -183,3 +183,4 @@ label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance
 @media (min-width: 900px) { .mobile-only { display: none; } }
 .stamp-prev { width: 120px; height: 120px; object-fit: contain; display: block; margin: 0 auto 10px; }
 .att { align-items: center; } .att-ic { font-size: 22px; } .item.att .grow { min-width: 0; }
+[hidden] { display: none !important; }
