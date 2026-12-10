@@ -1,4 +1,4 @@
-/* Reference price list (from the user's LPO Excel). Stored only on this device, never uploaded. */
+/* Reference price list (from the user's LPO Excel). Stored on the device and shared through the company Google Drive (never in the repo). */
 (function () {
   const KEY = "jsi_pricelist_v1";
   const STOP = new Set(["the", "of", "and", "for", "with", "to", "in", "on", "a", "an", "as", "per", "supply", "supplying", "providing", "provide",
@@ -81,7 +81,7 @@
     }
     const entries = [...groups.values()];
     if (!entries.length) throw new Error("The file has no prices");
-    saveData({ file: file.name, imported: new Date().toISOString().slice(0, 10), sheet: sheetName, rows: rows.length - hi - 1, entries });
+    saveData({ u: Date.now(), file: file.name, imported: new Date().toISOString().slice(0, 10), sheet: sheetName, rows: rows.length - hi - 1, entries });
     return data;
   }
 
@@ -153,5 +153,5 @@
     return extractItems(m.bodyHtml, m.subject);
   }
 
-  window.JSIPrices = { load, clear, suggest, importExcel, extractItems, extractFromMail, count: () => (load() ? data.entries.length : 0), info: () => load() };
+  window.JSIPrices = { load, clear, suggest, importExcel, extractItems, extractFromMail, saveData, count: () => (load() ? data.entries.length : 0), info: () => load() };
 })();

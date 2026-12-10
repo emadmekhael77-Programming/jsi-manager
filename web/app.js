@@ -1,4 +1,5 @@
-/* JSI Manager – web / PWA version. All data stays in this browser (localStorage). */
+/* JSI Manager – web / PWA version. Data is kept in this browser and shared with the team through a file in the
+   company Google Drive (info@jsi-com.net), so every user sees the same quotations, invoices and companies. */
 (function () {
   "use strict";
   const KEY = "jsi_manager_data_v1";
@@ -45,9 +46,33 @@
     if (!DB) DB = { companies: [], documents: [], settings: {}, nextId: 1 };
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings || {});
     if (!DB.settings.google_client_id) DB.settings.google_client_id = DEFAULT_SETTINGS.google_client_id;
+    DB.deleted = DB.deleted || { companies: {}, documents: {} };
+    for (const kind of ["companies", "documents"]) for (const r of DB[kind]) if (!r._u) r._u = 1;
+    buildSnap();
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(DB)); }
-  const newId = () => DB.nextId++;
+  // ---- change tracking: every record gets _u (last change time) and deletions are kept in DB.deleted,
+  // so data from several devices can be merged record by record (newest change wins).
+  let SNAP = {};
+  const recJson = (r) => { const { _u, ...rest } = r; return JSON.stringify(rest); };
+  function buildSnap() {
+    SNAP = {};
+    for (const kind of ["companies", "documents"]) for (const r of DB[kind]) SNAP[kind + ":" + r.id] = recJson(r);
+    SNAP.settings = JSON.stringify(DB.settings);
+  }
+  function track() {
+    const now = Date.now(), seen = {};
+    DB.deleted = DB.deleted || { companies: {}, documents: {} };
+    for (const kind of ["companies", "documents"]) for (const r of DB[kind]) {
+      const k = kind + ":" + r.id, j = recJson(r);
+      if (SNAP[k] !== j) r._u = now;
+      seen[k] = 1; SNAP[k] = j;
+    }
+    for (const k of Object.keys(SNAP)) if (k !== "settings" && !seen[k]) { const [kind, id] = k.split(":"); DB.deleted[kind][id] = now; delete SNAP[k]; }
+    const sj = JSON.stringify(DB.settings); if (SNAP.settings !== sj) { DB.settings_u = now; SNAP.settings = sj; }
+  }
+  function save() { track(); localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }
+  // unique across devices (time based) so two users never create the same id
+  const newId = () => { let id = Date.now() * 100 + Math.floor(Math.random() * 100); while (DB.documents.some((d) => d.id === id) || DB.companies.some((c) => c.id === id)) id++; return id; };
   const company = (id) => DB.companies.find((c) => c.id === +id);
   const getDoc = (id) => DB.documents.find((d) => d.id === +id);
   const today = () => new Date().toISOString().slice(0, 10);
@@ -482,6 +507,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const s = block("supply"), c = block("contracting");
     const recent = [...DB.documents].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id) || b.id - a.id).slice(0, 8);
     return banner(DB.settings.brand, "Supply & Contracting Management") + `<div class="pad">
+      <div class="mobile-only">${syncButton()}</div>
       <div class="grid2">
         <div class="card stat"><small>🏢 Registered companies</small><b>${DB.companies.length}</b></div>
         <div class="card stat"><small>💰 Total outstanding</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
@@ -813,7 +839,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   window.importPrices = async (file) => {
     if (!file) return;
     toast("Reading file…");
-    try { const d = await P().importExcel(file); toast(`Imported ${d.entries.length} items ✓`); render(); }
+    try { const d = await P().importExcel(file); toast(`Imported ${d.entries.length} items ✓`); render(); window.JSISyncSoon(); }
     catch (e) { console.error(e); toast("Could not read the file: " + e.message, true); }
   };
   window.clearPrices = () => confirmBox("Clear the price list from this device?", () => { P().clear(); toast("Cleared"); render(); });
@@ -867,7 +893,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       <h3>Login</h3><div class="card tools">
         <button class="btn ghost" onclick="changeLogin()">🔑 Change username / password</button>
         <button class="btn danger-ghost" onclick="logout()">🚪 Log out</button></div>
-      <p class="muted center">JSI Manager v1.4 – Data is stored on this device only. Make a backup regularly.</p></div>`;
+      <p class="muted center">JSI Manager v1.5 – Data is shared with the team through the company Google Drive (tap the ☁️ sync button). A backup file is still a good idea.</p></div>`;
   }
   window.saveSettings = () => { document.querySelectorAll("[data-s]").forEach((el) => (DB.settings[el.dataset.s] = el.value)); save(); toast("Settings saved ✓"); };
   window.letterheadPdf = async () => { const p = await window.JSIPDF.makeLetterhead(DB.settings); deliverPdf(p, "JSI-Letterhead.pdf", "share"); };
@@ -940,9 +966,105 @@ Tel: ${esc(st.phone)}</textarea></label>
   }
   function buildNav() {
     const items = NAV.map(([h, i, l]) => `<a data-nav="${h}" href="#/${h}"><span>${i}</span>${l}</a>`).join("");
-    $("#sidenav").innerHTML = `<div class="side-logo"><img src="img/logo.png" alt=""><b>${esc(DB.settings.brand)}</b><small>Supply & Contracting</small></div>${items}`;
+    $("#sidenav").innerHTML = `<div class="side-logo"><img src="img/logo.png" alt=""><b>${esc(DB.settings.brand)}</b><small>Supply & Contracting</small>${syncButton()}</div>${items}`;
     $("#bottomnav").innerHTML = items;
   }
+
+  // ------------------------------------------------------------------ shared data (Google Drive of the company account)
+  const DATA_FILE = "JSI Manager - Shared Data.json", PRICE_FILE = "JSI Manager - Price List.json";
+  const SYNC = { busy: false, last: +localStorage.getItem("jsi_last_sync") || 0, error: "", timer: null };
+  async function drive(path, opts, upload) {
+    const t = await window.JSIGmail.getToken(DB.settings.google_client_id, true);
+    const r = await fetch((upload ? "https://www.googleapis.com/upload/drive/v3" : "https://www.googleapis.com/drive/v3") + path,
+      Object.assign({}, opts, { headers: Object.assign({ Authorization: "Bearer " + t }, (opts && opts.headers) || {}) }));
+    if (!r.ok) {
+      const txt = (await r.text()).slice(0, 200);
+      if (/has not been used|is disabled/i.test(txt)) throw new Error("Google Drive API is not enabled for the project yet");
+      if (r.status === 403 || r.status === 401) throw new Error("Please sign in again and allow Google Drive access");
+      throw new Error("Drive: " + r.status + " " + txt);
+    }
+    return r;
+  }
+  async function findFile(name) {
+    const q = encodeURIComponent(`name='${name}' and trashed=false`);
+    const r = await (await drive(`/files?q=${q}&spaces=drive&fields=files(id,modifiedTime,appProperties)&orderBy=modifiedTime desc`)).json();
+    return (r.files || [])[0] || null;
+  }
+  async function writeFile(file, name, obj, props) {
+    const body = JSON.stringify(obj);
+    if (file) {
+      if (props) await drive(`/files/${file.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appProperties: props }) });
+      return drive(`/files/${file.id}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body }, true);
+    }
+    const b = "jsi_" + Math.random().toString(36).slice(2);
+    const meta = { name, mimeType: "application/json", appProperties: props || {} };
+    return drive("/files?uploadType=multipart", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${b}` },
+      body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--` }, true);
+  }
+  function payload() {
+    const a = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) { return null; } })();
+    return { v: 1, savedAt: Date.now(), companies: DB.companies, documents: DB.documents, settings: DB.settings, settings_u: DB.settings_u || 0,
+      deleted: DB.deleted || { companies: {}, documents: {} }, auth: a };
+  }
+  // newest change per record wins; deletions win over older changes
+  function mergeRemote(rem) {
+    const del = { companies: {}, documents: {} };
+    for (const src of [DB.deleted || {}, rem.deleted || {}]) for (const kind of ["companies", "documents"])
+      for (const [id, t] of Object.entries(src[kind] || {})) del[kind][id] = Math.max(del[kind][id] || 0, t);
+    for (const kind of ["companies", "documents"]) {
+      const map = new Map(DB[kind].map((r) => [r.id, r]));
+      for (const r of rem[kind] || []) { const l = map.get(r.id); if (!l || (r._u || 0) > (l._u || 0)) map.set(r.id, r); }
+      DB[kind] = [...map.values()].filter((r) => !(del[kind][r.id] >= (r._u || 0)));
+    }
+    DB.deleted = del;
+    if ((rem.settings_u || 0) > (DB.settings_u || 0)) { DB.settings = Object.assign({}, DEFAULT_SETTINGS, rem.settings); DB.settings_u = rem.settings_u; }
+    const la = (() => { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) { return null; } })();
+    if (rem.auth && rem.auth.hash && (rem.auth.t || 0) > ((la && la.t) || 0)) localStorage.setItem(AUTH_KEY, JSON.stringify(rem.auth));
+    // two users may have created the same number at the same time: renumber the newer draft
+    const seenNo = {};
+    [...DB.documents].sort((a, b) => (a._u || 0) - (b._u || 0)).forEach((d) => {
+      if (seenNo[d.number] && d.status === "Draft") { d.number = nextNumber(d.dept, d.doc_type, d.date); d._u = Date.now(); }
+      seenNo[d.number] = 1;
+    });
+    buildSnap(); localStorage.setItem(KEY, JSON.stringify(DB));
+  }
+  async function syncPrices() {
+    const f = await findFile(PRICE_FILE), local = P().info(), ru = +((f && f.appProperties && f.appProperties.u) || 0), lu = (local && local.u) || 0;
+    if (local && lu > ru) await writeFile(f, PRICE_FILE, local, { u: String(lu) });
+    else if (f && ru > lu) { const d = await (await drive(`/files/${f.id}?alt=media`)).json(); if (d && d.entries) P().saveData(d); }
+  }
+  async function syncNow(interactive) {
+    if (SYNC.busy) return;
+    if (!interactive && !window.JSIGmail.isConnected()) return;
+    SYNC.busy = true; SYNC.error = ""; syncBadge();
+    try {
+      const f = await findFile(DATA_FILE);
+      const sig = (o) => JSON.stringify(["companies", "documents"].map((k) => [...(o[k] || [])].sort((a, b) => a.id - b.id).map((r) => [r.id, r._u || 0]))
+        .concat([o.settings_u || 0, Object.keys((o.deleted || {}).companies || {}).length + Object.keys((o.deleted || {}).documents || {}).length]));
+      const before = sig(DB), wasDirty = SYNC.dirty; SYNC.dirty = false;
+      let rem = null;
+      if (f) { rem = await (await drive(`/files/${f.id}?alt=media`)).json(); mergeRemote(rem); }
+      const changedHere = sig(DB) !== before;
+      if (!rem || wasDirty || sig(DB) !== sig(rem)) await writeFile(f, DATA_FILE, payload());
+      await syncPrices();
+      SYNC.last = Date.now(); localStorage.setItem("jsi_last_sync", SYNC.last);
+      if (changedHere && !/^#\/(edit|new)\//.test(location.hash) && !$("#modal").classList.contains("open")) { buildNav(); render._keep = true; render(); render._keep = false; }
+      if (interactive) toast("Shared data synced ✓");
+    } catch (e) { console.error(e); SYNC.error = e.message; if (interactive) toast("Sync failed: " + e.message, true); }
+    SYNC.busy = false; syncBadge();
+  }
+  window.syncNow = () => syncNow(true);
+  window.JSISyncSoon = () => { SYNC.dirty = true; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(() => syncNow(false), 2500); syncBadge(); };
+  function syncText() {
+    if (SYNC.busy) return "☁️ Syncing…";
+    if (SYNC.error) return "⚠️ Sync problem: tap to retry";
+    if (!window.JSIGmail.isConnected()) return SYNC.last ? "☁️ Tap to sync with the team" : "☁️ Connect shared data";
+    return "☁️ Synced " + new Date(SYNC.last).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  }
+  function syncBadge() { document.querySelectorAll(".syncbtn").forEach((b) => { b.textContent = syncText(); b.classList.toggle("warn", !!SYNC.error || !window.JSIGmail.isConnected()); }); }
+  const syncButton = () => `<button class="syncbtn" onclick="syncNow()">${syncText()}</button>`;
+  setInterval(() => { if (document.visibilityState === "visible") syncNow(false); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(false); });
 
   // ------------------------------------------------------------------ login (device lock)
   // No server: the password is checked on this device against a salted PBKDF2 hash. The default
@@ -1012,7 +1134,8 @@ Tel: ${esc(st.phone)}</textarea></label>
         return toast("Login NOT changed: the notification email could not be sent (" + e.message + ")", true);
       }
       const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-      localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [user], salt, iter: 150000, hash: await pbkdf2(pw, salt, 150000), alert: alertTo }));
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ users: [user], salt, iter: 150000, hash: await pbkdf2(pw, salt, 150000), alert: alertTo, t: Date.now() }));
+      SYNC.dirty = true; syncNow(false);
       closeModal(); toast("Login changed ✓ and the owner was notified by email");
     };
   };

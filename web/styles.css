@@ -176,3 +176,8 @@ body.locked .layout, body.locked .bottomnav { display: none; }
 .cash-note { display: block; margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: #EAF6EC; color: #2F7A3E; font-weight: 700; }
 label.check { display: flex; gap: 8px; align-items: center; margin: 4px 2px 10px; font-size: 13px; }
 label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance: auto; accent-color: var(--navy); }
+.syncbtn { display: block; width: 100%; margin: 10px 0 0; font: inherit; font-size: 13px; font-weight: 700; border-radius: 14px; padding: 8px 10px; cursor: pointer;
+  border: 1px solid #9FD3AE; background: #EAF6EC; color: #2F7A3E; text-align: center; }
+.syncbtn.warn { border-color: #E6CF9F; background: #FBF4E6; color: #8A6420; }
+.mobile-only .syncbtn { margin: 0 0 10px; }
+@media (min-width: 900px) { .mobile-only { display: none; } }

@@ -2,7 +2,7 @@
    Uses Google Identity Services in the browser: no server and no stored password.
    The OAuth Client ID is entered in Settings (it is not a secret). The access token lives in memory only. */
 (function () {
-  const SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send";
+  const SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file";
   const API = "https://gmail.googleapis.com/gmail/v1/users/me";
   let token = null, tokenExp = 0, tokenClient = null, gisLoaded = null;
 
