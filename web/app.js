@@ -216,10 +216,102 @@
     toast("Preparing PDF…");
     try {
       const p = await window.JSIPDF.makePdf(d, DB.settings, company(d.company_id));
+      if (mode === "share" && (d.attachments || []).length && navigator.canShare) {
+        const files = [new File([p.output("blob")], `${d.number}.pdf`, { type: "application/pdf" }), ...(await attFiles(d))];
+        if (navigator.canShare({ files })) { try { await navigator.share({ files, title: d.number }); } catch (e) { if (e.name !== "AbortError") throw e; } return; }
+      }
       await deliverPdf(p, `${d.number}.pdf`, mode);
     } catch (e) { console.error(e); toast("Could not create the file: " + e.message, true); }
   }
   window.pdfFor = pdfFor;
+
+  // ------------------------------------------------------------------ attachments (photos / files on a document)
+  // Files live in IndexedDB on the device and in the company Google Drive folder "JSI Manager Attachments",
+  // so every user can open them. The document only keeps a small list: {aid, name, mime, size, driveId}.
+  const IDB = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open("jsi_files", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+    const tx = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction("files", mode); const q = fn(t.objectStore("files")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+    return { put: (k, v) => tx("readwrite", (st) => st.put(v, k)), get: (k) => tx("readonly", (st) => st.get(k)), del: (k) => tx("readwrite", (st) => st.delete(k)) };
+  })();
+  const fmtSize = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  async function shrinkImage(file) {
+    if (!/^image\/(jpeg|png|webp|heic|heif)/i.test(file.type) || file.size < 400000) return file;
+    try {
+      const bmp = await createImageBitmap(file); const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+      return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+    } catch (e) { return file; }
+  }
+  window.addAttachments = async (id, files) => {
+    const d = getDoc(id); if (!d || !files || !files.length) return;
+    d.attachments = d.attachments || [];
+    toast("Adding files…");
+    for (const f0 of [...files]) {
+      if (f0.size > 20 * 1048576) { toast(`${f0.name} is larger than 20 MB`, true); continue; }
+      const f = await shrinkImage(f0), aid = "a" + newId();
+      await IDB.put(aid, f);
+      d.attachments.push({ aid, name: f.name, mime: f.type || "application/octet-stream", size: f.size, added: today() });
+    }
+    save(); render(); toast("Files added ✓" + (window.JSIGmail.isConnected() ? "" : " – tap ☁️ to share them with the team"));
+  };
+  async function attBlob(a) {
+    let b = await IDB.get(a.aid).catch(() => null);
+    if (b) return b;
+    if (!a.driveId) throw new Error(`"${a.name}" is still on the device that added it. Open the app there and tap ☁️ sync.`);
+    b = await (await drive(`/files/${a.driveId}?alt=media`)).blob();
+    b = new File([b], a.name, { type: a.mime }); await IDB.put(a.aid, b); return b;
+  }
+  async function attFiles(d) {
+    const out = [];
+    for (const a of d.attachments || []) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
+    return out;
+  }
+  window.openAttachment = async (id, aid) => {
+    const a = (getDoc(id).attachments || []).find((x) => x.aid === aid);
+    try { const b = await attBlob(a); window.open(URL.createObjectURL(b), "_blank"); } catch (e) { toast(e.message, true); }
+  };
+  window.removeAttachment = (id, aid) => confirmBox("Remove this file from the document?", async () => {
+    const d = getDoc(id), a = (d.attachments || []).find((x) => x.aid === aid);
+    d.attachments = d.attachments.filter((x) => x.aid !== aid); save(); render();
+    IDB.del(aid).catch(() => {});
+    if (a && a.driveId && window.JSIGmail.isConnected()) drive(`/files/${a.driveId}`, { method: "DELETE" }).catch(() => {});
+  });
+  function attachmentsCard(d) {
+    const list = d.attachments || [];
+    return `<div class="row"><h3 class="grow">📎 Photos & files (${list.length})</h3>
+        <label class="btn gold">＋ Add photos / files<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label></div>
+      <div class="card">${list.map((a) => `<div class="item att">
+        <span class="att-ic">${/^image\//.test(a.mime) ? "🖼️" : /pdf/.test(a.mime) ? "📄" : "📁"}</span>
+        <div class="grow link" onclick="openAttachment(${d.id},'${a.aid}')"><div class="ell">${esc(a.name)}</div><small class="muted">${fmtSize(a.size)}${a.driveId ? " • ☁️ shared" : " • on this device"}</small></div>
+        <button class="btn danger-ghost sq" onclick="removeAttachment(${d.id},'${a.aid}')">🗑️</button></div>`).join("") ||
+        '<small class="muted">No photos or files yet. They are sent together with the PDF when you share or email this document.</small>'}</div>`;
+  }
+  async function uploadPendingAttachments() {
+    let folder = localStorage.getItem("jsi_att_folder");
+    let changed = false;
+    for (const d of DB.documents) for (const a of d.attachments || []) {
+      if (a.driveId) continue;
+      const b = await IDB.get(a.aid).catch(() => null); if (!b) continue;
+      if (!folder) {
+        const q = encodeURIComponent("name='JSI Manager Attachments' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+        const f = ((await (await drive(`/files?q=${q}&fields=files(id)`)).json()).files || [])[0];
+        folder = f ? f.id : (await (await drive("/files", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "JSI Manager Attachments", mimeType: "application/vnd.google-apps.folder" }) })).json()).id;
+        localStorage.setItem("jsi_att_folder", folder);
+      }
+      const bd = "jsi_" + Math.random().toString(36).slice(2);
+      const meta = { name: `${d.number} - ${a.name}`, parents: [folder], mimeType: a.mime };
+      const r = await (await drive("/files?uploadType=multipart&fields=id", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${bd}` },
+        body: new Blob([`--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: ${a.mime}\r\n\r\n`, b, `\r\n--${bd}--`]) }, true)).json();
+      a.driveId = r.id; changed = true;
+    }
+    if (changed) { track(); localStorage.setItem(KEY, JSON.stringify(DB)); }
+    return changed;
+  }
 
   // ------------------------------------------------------------------ email
   function fillTemplate(tpl, d, c) {
@@ -260,11 +352,13 @@
         const p = await window.JSIPDF.makePdf(d, st, c);
         const name = `${d.number}.pdf`;
         const file = new File([p.output("blob")], name, { type: "application/pdf" });
-        if (isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
+        const extra = await attFiles(d), all = [file, ...extra];
+        if (isPhone() && navigator.canShare && navigator.canShare({ files: all })) {
           if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("Company email copied ✓"); } catch (e) {} }
-          try { await navigator.share({ files: [file], title: sub, text: body }); markSent(d); } catch (e) { if (e.name !== "AbortError") throw e; }
+          try { await navigator.share({ files: all, title: sub, text: body }); markSent(d); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
           await deliverPdf(p, name, "download");
+          for (const f of extra) { const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
           const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\n[Attachment: " + name + "]")}`];
           if (cc) q.push(`cc=${encodeURIComponent(cc)}`);
           setTimeout(() => { location.href = `mailto:${encodeURIComponent(to)}?${q.join("&")}`; }, 600);
@@ -282,6 +376,7 @@
         const d = getDoc(id);
         const p = await window.JSIPDF.makePdf(d, st, company(d.company_id));
         attachments.push({ name: `${d.number}.pdf`, blob: p.output("blob") });
+        for (const f of await attFiles(d)) attachments.push({ name: f.name, blob: f });
       }
       await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to, cc, subject, body, attachments, threadId, inReplyTo, references });
       (docIds || []).forEach((id) => markSent(getDoc(id)));
@@ -617,18 +712,20 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
         <button class="btn ghost" onclick="pdfFor(${d.id},'view')">👁️ View PDF</button>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
+        <label class="btn ghost">📎 Add photos / files${(d.attachments || []).length ? ` (${d.attachments.length})` : ""}<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label>
         ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 Convert to ${TYPE_AR[nt]}</button>`).join("")}
       </div>
       <div class="row"><label class="grow">Status <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
         <button class="btn ghost" onclick="dupDoc(${d.id})">📄 Duplicate</button><button class="btn danger-ghost" onclick="delDoc(${d.id})">🗑️ Delete</button></div>
       <h3>Items (${d.items.length})</h3><div class="card">${items || '<small class="muted">No items</small>'}</div>
-      ${totals}${d.notes ? `<div class="card"><small class="muted">${esc(d.notes)}</small></div>` : ""}</div>`;
+      ${totals}${d.notes ? `<div class="card"><small class="muted">${esc(d.notes)}</small></div>` : ""}
+      ${attachmentsCard(d)}</div>`;
   }
   window.convertDoc = (id, nt) => { const nid = convert(id, nt); toast(`${TYPE_AR[nt]} ${getDoc(nid).number} created`); go("#/edit/" + nid); };
   window.setStatus = (id, s) => { const d = getDoc(id); d.status = s; if (d.doc_type === "invoice" && s === "Paid") d.paid_amount = Math.round(computeTotals(d).grand * 100) / 100; save(); toast("Status updated"); render(); };
   window.dupDoc = (id) => {
     const s = getDoc(id); const d = JSON.parse(JSON.stringify(s));
-    Object.assign(d, { id: newId(), number: nextNumber(s.dept, s.doc_type), date: today(), status: "Draft", paid_amount: 0, parent_id: null });
+    Object.assign(d, { id: newId(), number: nextNumber(s.dept, s.doc_type), date: today(), status: "Draft", paid_amount: 0, parent_id: null, attachments: [] });
     DB.documents.push(d); save(); toast("Copy created"); go("#/edit/" + d.id);
   };
   window.delDoc = (id) => confirmBox("Delete document " + getDoc(id).number + "?", () => {
@@ -1114,8 +1211,9 @@ Tel: ${esc(st.phone)}</textarea></label>
       const before = sig(DB), wasDirty = SYNC.dirty; SYNC.dirty = false;
       let rem = null;
       if (f) { rem = await (await drive(`/files/${f.id}?alt=media`)).json(); mergeRemote(rem); }
+      if (await uploadPendingAttachments()) SYNC.dirty = true;
       const changedHere = sig(DB) !== before;
-      if (!rem || wasDirty || sig(DB) !== sig(rem)) await writeFile(f, DATA_FILE, payload());
+      if (!rem || wasDirty || SYNC.dirty || sig(DB) !== sig(rem)) await writeFile(f, DATA_FILE, payload());
       await syncPrices();
       SYNC.last = Date.now(); localStorage.setItem("jsi_last_sync", SYNC.last);
       if (changedHere && !/^#\/(edit|new)\//.test(location.hash) && !$("#modal").classList.contains("open")) { buildNav(); render._keep = true; render(); render._keep = false; }
