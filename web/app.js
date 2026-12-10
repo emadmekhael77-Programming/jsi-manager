@@ -332,9 +332,52 @@
     return [st.contact2_name, st.contact2_title, st.contact2_phone ? "Mob: " + st.contact2_phone : "", st.contact2_email || ""].filter(Boolean).join("\n");
   }
   const withContact2 = (txt) => txt;
+  // ---- company contacts (several people per company, e.g. projects manager + purchasing)
+  function contactsOf(c) {
+    if (!c) return [];
+    if (Array.isArray(c.contacts)) return c.contacts.filter((x) => x && (x.name || x.email));
+    return c.contact_person ? [{ name: c.contact_person, title: "", email: "", phone: "" }] : [];
+  }
+  const cLabel = (x) => x.name + (x.title ? ` (${x.title})` : "");
+  const attnNames = (attn) => (attn || "").split(/\s*\/\s*|\s*;\s*/).map((s) => s.replace(/\s*\(.*?\)\s*/g, "").trim()).filter(Boolean);
+  // contacts of the company that are named in the Attention field
+  function attnContacts(d, c) {
+    const names = attnNames(d.attention).map((n) => n.toLowerCase());
+    return contactsOf(c).filter((x) => x.name && names.includes(x.name.trim().toLowerCase()));
+  }
+  function dearLine(d, c) {
+    const n = attnNames(d.attention);
+    if (n.length) return n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0];
+    return (c && c.contact_person) || "Sir / Madam";
+  }
+  function recipients(d, c) { // To = emails of the contacts in Attn (else company email); CC = default CC
+    const sel = attnContacts(d, c).map((x) => x.email).filter(Boolean);
+    const to = sel.length ? sel : [c && c.email].filter(Boolean);
+    return { to: [...new Set(to)].join(", "), cc: DB.settings.mail_cc || "" };
+  }
+  // "Name, Title, email, phone" or "Name <email>" per line → contacts
+  function parseContacts(text) {
+    return (text || "").split(/\n+/).map((line) => {
+      line = line.trim(); if (!line) return null;
+      const email = (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [""])[0];
+      const phone = (line.match(/\+?\d[\d\s-]{7,}\d/) || [""])[0].trim();
+      const rest = line.replace(email, "").replace(phone, "").replace(/[<>]/g, " ").split(/\s*[,|–-]\s+|\s*,\s*|\t/).map((x) => x.trim()).filter(Boolean);
+      const name = rest[0] || (email ? email.split("@")[0] : "");
+      return name || email ? { name, title: rest.slice(1).join(" ").trim(), email, phone } : null;
+    }).filter(Boolean);
+  }
+  function mergeContacts(list, add) {
+    for (const x of add) {
+      const k = (x.email || x.name).toLowerCase();
+      const old = list.find((y) => (x.email && (y.email || "").toLowerCase() === x.email.toLowerCase()) || (y.name || "").toLowerCase() === (x.name || "").toLowerCase());
+      if (old) { for (const f of ["name", "title", "email", "phone"]) if (x[f] && !old[f]) old[f] = x[f]; }
+      else if (k) list.push({ name: x.name || "", title: x.title || "", email: x.email || "", phone: x.phone || "" });
+    }
+    return list;
+  }
   function fillTemplate(tpl, d, c) {
     const st = DB.settings;
-    const map = { contact: (c && c.contact_person) || "Sir / Madam", doctype: TYPE_EN[d.doc_type].toLowerCase() === "inquiry" ? "inquiry / request for quotation" : TYPE_EN[d.doc_type].toLowerCase(),
+    const map = { contact: dearLine(d, c), doctype: TYPE_EN[d.doc_type].toLowerCase() === "inquiry" ? "inquiry / request for quotation" : TYPE_EN[d.doc_type].toLowerCase(),
       number: d.number, project: d.project ? ` for ${d.project}` : "", signatory: senderBlock(st), brand: st.brand || "",
       phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
     return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
@@ -343,15 +386,22 @@
   window.emailDoc = function (id) {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const subject = `${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} ${d.number} – ${st.brand}`;
+    const rcp = recipients(d, c);
     modal(`<h3>📧 Email ${TYPE_AR[d.doc_type]}</h3>
       <small class="muted">From: <bdi dir="ltr">${esc(st.mail_from || st.email)}</bdi></small>
-      <label>To (company email)<input id="m_to" type="email" dir="ltr" value="${esc(c.email || "")}" placeholder="name@company.com"></label>
-      <label>CC (optional)<input id="m_cc" type="email" dir="ltr" value="${esc(st.mail_cc || "")}"></label>
+      <label>To${contactsOf(c).length ? " (contacts in Attn)" : " (company email)"}<input id="m_to" type="email" multiple dir="ltr" value="${esc(rcp.to)}" placeholder="name@company.com"></label>
+      ${contactsOf(c).some((x) => x.email) ? `<div class="chips">${contactsOf(c).filter((x) => x.email).map((x) => `<button type="button" class="pchip" data-mail="${esc(x.email)}">＋ ${esc(x.name || x.email)}</button>`).join("")}<small class="muted">Tap to add to CC</small></div>` : ""}
+      <label>CC (optional)<input id="m_cc" type="email" multiple dir="ltr" value="${esc(rcp.cc)}"></label>
       <label>Subject<input id="m_sub" dir="ltr" value="${esc(subject)}"></label>
       <label>Message<textarea id="m_body" rows="8" dir="ltr">${esc(fillTemplate(st.mail_body || "", d, c))}</textarea></label>
       <small class="muted">${isPhone() ? "Your mail app opens with the PDF attached. The company email is copied: paste it in To if it is missing." :
         "The PDF downloads and your mail program opens with the details filled in. Drag the file into the message and send."}</small>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="m_send">📤 ${st.google_client_id ? "Via mail app" : "Send"}</button></div>`);
+    document.querySelectorAll("#modal-body .pchip[data-mail]").forEach((b) => b.onclick = () => {
+      const all = [$("#m_to").value, $("#m_cc").value].join(",").toLowerCase();
+      if (all.includes(b.dataset.mail.toLowerCase())) return toast("Already included");
+      const cc = $("#m_cc"); cc.value = [cc.value.trim(), b.dataset.mail].filter(Boolean).join(", "); b.classList.add("on");
+    });
     if (st.google_client_id) {
       $("#m_send").insertAdjacentHTML("beforebegin", `<button class="btn gold" id="m_direct">✉️ Send directly from ${esc(st.mail_from)}</button>`);
       $("#m_direct").onclick = async () => {
@@ -405,10 +455,10 @@
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const n = (d.attachments || []).length;
-    const text = `Dear ${c.contact_person || d.attention || "Sir / Madam"},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
+    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${n ? ` with ${n} attachment${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
-      <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc(c.phone || "")}" placeholder="+971 50 000 0000"></label>
+      <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc((attnContacts(d, c).find((x) => x.phone) || {}).phone || c.phone || "")}" placeholder="+971 50 000 0000"></label>
       <label>Message<textarea id="w_body" rows="7" dir="ltr">${esc(text)}</textarea></label>
       <div class="wrap">
         ${canFiles ? `<button class="btn wa" id="w_share">🟢 Share PDF${n ? " + files" : ""} to WhatsApp</button>` : ""}
@@ -553,7 +603,7 @@
     else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">Try again</button></div>`;
     else if (!MAIL.list) body = `<div class="card empty">📥<br>Sign in to see your emails<br><button class="btn gold" onclick="loadInbox()">🔐 Sign in with Google</button></div>`;
     else body = MAIL.list.map((m) => {
-      const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
+      const known = companyOfMail(m.from.email);
       return `<div class="card mail ${m.unread ? "unread" : ""}" onclick="go('#/mail/${m.id}')">
         <div class="row nomb"><b class="grow ell">${esc(known ? known.name : m.from.name || m.from.email)}</b><small>${ltr(m.date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }))}</small></div>
         <div class="ell">${esc(m.subject || "(no subject)")}</div><small class="ell">${esc(m.snippet)}</small>
@@ -591,14 +641,14 @@
       window.JSIGmail.getMessage(DB.settings.google_client_id, id).then((x) => { MSG[id] = x; render(); }).catch((e) => toast(e.message, true));
       return `<div class="pad"><div class="card empty">⏳ Opening message…</div></div>`;
     }
-    const known = DB.companies.find((c) => (c.email || "").toLowerCase() === m.from.email);
+    const known = companyOfMail(m.from.email);
     const linked = DB.documents.filter((d) => d.mail && d.mail.threadId === m.threadId);
     return `<div class="pad narrow">
       <div class="card"><small class="muted">From</small><div><b>${esc(m.from.name)}</b> ${ltr("<" + m.from.email + ">")}</div>
         <small class="muted">${ltr(m.date.toLocaleString("en-GB"))}</small><h3>${esc(m.subject)}</h3>
         <div class="mailbody" dir="auto">${esc(m.body).replace(/\n/g, "<br>")}</div>
         ${m.attachments.length ? `<div class="wrap">${m.attachments.map((a, i) => `<button class="btn ghost" onclick="openAtt('${id}',${i})">📎 ${esc(a.name)}</button>`).join("")}</div>` : ""}</div>
-      <div class="card">${known ? `🏢 Registered company: <b>${esc(known.name)}</b>` : `<div class="row nomb"><span class="grow">Sender is not in the company registry</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ Register company</button></div>`}</div>
+      <div class="card">${known ? `<div class="row nomb"><span class="grow">🏢 Registered company: <b>${esc(known.name)}</b></span>${contactsOf(known).some((x) => (x.email || "").toLowerCase() === m.from.email.toLowerCase()) ? "" : `<button class="btn ghost" onclick="contactFromMail('${id}')">＋ Add ${esc(m.from.name || m.from.email)} to contacts</button>`}</div>` : `<div class="row nomb"><span class="grow">Sender is not in the company registry</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ Register company</button></div>`}</div>
       <div class="actions">
         <button class="btn navy" onclick="replyModal('${id}')">↩️ Reply with attachment (quotation / invoice / any document)</button>
         <button class="btn ghost" onclick="docFromMail('${id}')">📝 Create document from this email</button></div>
@@ -609,17 +659,31 @@
     try { const blob = await window.JSIGmail.getAttachment(DB.settings.google_client_id, id, a); window.open(URL.createObjectURL(blob), "_blank"); }
     catch (e) { toast(e.message, true); }
   };
+  // the registered company of an email address: company email, a contact's email, or the same (non-free) domain
+  function companyOfMail(addr) {
+    addr = (addr || "").toLowerCase(); const dom = addr.split("@")[1] || "";
+    const free = /^(gmail|yahoo|hotmail|outlook|live|icloud|msn)\./i.test(dom);
+    return DB.companies.find((x) => (x.email || "").toLowerCase() === addr || contactsOf(x).some((y) => (y.email || "").toLowerCase() === addr))
+      || (!free && dom && DB.companies.find((x) => [x.email, ...contactsOf(x).map((y) => y.email)].some((e) => (e || "").toLowerCase().endsWith("@" + dom))));
+  }
   function ensureCompanyFromMail(m) {
-    let c = DB.companies.find((x) => (x.email || "").toLowerCase() === m.from.email);
+    const dom = m.from.email.split("@")[1] || "";
+    const free = /^(gmail|yahoo|hotmail|outlook|live|icloud|msn)\./i.test(dom);
+    let c = companyOfMail(m.from.email);
+    if (c) {
+      const before = JSON.stringify(c.contacts || null);
+      c.contacts = mergeContacts(contactsOf(c).map((x) => ({ ...x })), [{ name: m.from.name || m.from.email.split("@")[0], email: m.from.email }]);
+      if (JSON.stringify(c.contacts) !== before) save();
+    }
     if (!c) {
-      const dom = m.from.email.split("@")[1] || "";
-      const free = /^(gmail|yahoo|hotmail|outlook|live|icloud|msn)\./i.test(dom);
       const guess = free ? (m.from.name || dom.split(".")[0]) : dom.split(".")[0].replace(/[-_]/g, " ");
-      c = { id: newId(), name: guess.replace(/\b\w/g, (x) => x.toUpperCase()), name_ar: "", kind: "Client", contact_person: m.from.name, phone: "", email: m.from.email, address: "", trn: "", notes: "" };
+      c = { id: newId(), name: guess.replace(/\b\w/g, (x) => x.toUpperCase()), name_ar: "", kind: "Client", contact_person: m.from.name, phone: "", email: m.from.email, address: "", trn: "", notes: "",
+        contacts: [{ name: m.from.name || "", title: "", email: m.from.email, phone: "" }] };
       DB.companies.push(c); save();
     }
     return c;
   }
+  window.contactFromMail = (id) => { const c = ensureCompanyFromMail(MSG[id]); toast("Contact added to " + c.name + " ✓"); render(); };
   window.companyFromMail = (id) => { const c = ensureCompanyFromMail(MSG[id]); toast("Company registered, please review its details"); go("#/company/" + c.id); };
   window.docFromMail = (id) => {
     modal(`<h3>New document from email</h3>${["supply", "contracting"].map((dept) => `<p><b>${DEPT_AR[dept]} Department</b></p><div class="wrap">${TYPES.map((t) =>
@@ -818,6 +882,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div class="row"><label class="grow">${t === "inquiry" ? "Company / Supplier" : "Company / Client"} *
           <select data-k="company_id"><option value="">— Select company —</option>${opts}</select></label>
           <button class="btn ghost sq" onclick="quickCompany()" title="New company">＋🏢</button></div>
+        <div id="attnChips" class="chips"></div>
         <div class="grid-f">${f("attention", "Attention (Attn)")}${f("number", "Document No.", 'dir="ltr"')}
           ${f("date", "Date", 'type="date"')}${f("due_date", DUE_AR[t], 'type="date"')}
           ${f("project", "Project")}${f("reference", "Reference (LPO / quote no.)")}</div>
@@ -839,10 +904,31 @@ Tel: ${esc(st.phone)}</textarea></label>
         const k = el.dataset.k;
         draft[k] = ["discount", "vat_rate", "overhead_pct", "profit_pct", "paid_amount"].includes(k) ? num(el.value)
           : k === "company_id" ? (el.value ? +el.value : null) : el.value;
+        if (k === "company_id") renderAttnChips();
+        if (k === "attention") markAttnChips();
         if (k !== "notes" && k !== "terms") renderTotals();
       });
     });
+    renderAttnChips();
     renderItems();
+  }
+  function renderAttnChips() {
+    const box = $("#attnChips"); if (!box) return;
+    const list = contactsOf(company(draft.company_id));
+    box.innerHTML = list.length ? `<small class="muted">Contacts – tap to add to / remove from Attn:</small>${list.map((x, i) =>
+      `<button type="button" class="pchip" data-ci="${i}">${esc(cLabel(x))}</button>`).join("")}` : "";
+    box.querySelectorAll(".pchip").forEach((b) => b.onclick = () => {
+      const x = list[+b.dataset.ci], inp = document.querySelector('[data-k="attention"]');
+      let parts = (draft.attention || "").split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean);
+      const has = parts.findIndex((p) => p.replace(/\s*\(.*?\)\s*/g, "").trim().toLowerCase() === x.name.trim().toLowerCase());
+      if (has >= 0) parts.splice(has, 1); else parts.push(cLabel(x));
+      draft.attention = parts.join(" / "); inp.value = draft.attention; markAttnChips();
+    });
+    markAttnChips();
+  }
+  function markAttnChips() {
+    const names = attnNames(draft.attention).map((n) => n.toLowerCase()), list = contactsOf(company(draft.company_id));
+    document.querySelectorAll("#attnChips .pchip").forEach((b) => b.classList.toggle("on", names.includes((list[+b.dataset.ci].name || "").trim().toLowerCase())));
   }
   function renderItems() {
     const t = draft.doc_type, box = $("#items");
@@ -952,7 +1038,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       c.id = newId(); DB.companies.push(c); save(); closeModal();
       draft.company_id = c.id;
       const sel = document.querySelector('[data-k="company_id"]');
-      sel.insertAdjacentHTML("beforeend", `<option value="${c.id}">${esc(c.name)}</option>`); sel.value = c.id;
+      sel.insertAdjacentHTML("beforeend", `<option value="${c.id}">${esc(c.name)}</option>`); sel.value = c.id; renderAttnChips();
       toast("Company saved ✓");
     };
   };
@@ -962,19 +1048,43 @@ Tel: ${esc(st.phone)}</textarea></label>
     const f = (k, label, extra) => `<label>${label}<input data-c="${k}" value="${esc(c[k])}" ${extra || ""}></label>`;
     return `<div class="grid-f">${f("name", "Company name (shown on documents) *")}${f("name_ar", "Arabic name (optional)")}
       <label>Type<select data-c="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === (c.kind || "Client") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-      ${f("contact_person", "Contact person")}${f("phone", "Phone", 'type="tel" dir="ltr"')}${f("email", "Email", 'type="email" dir="ltr"')}
+      ${f("phone", "Company phone", 'type="tel" dir="ltr"')}${f("email", "Company email", 'type="email" dir="ltr"')}
       ${f("trn", "TRN (VAT no.)", 'dir="ltr"')}</div>
+      <h4>Contact persons</h4><div class="contacts">${(contactsOf(c).length ? contactsOf(c) : [{}]).map(contactRow).join("")}</div>
+      <div class="wrap"><button type="button" class="btn ghost" onclick="addContactRow(this)">＋ Add contact</button>
+        <button type="button" class="btn ghost" onclick="pasteContacts(this)">📋 Paste contacts</button></div>
       <label>Address<textarea data-c="address" rows="2">${esc(c.address)}</textarea></label>
       <label>Notes<textarea data-c="notes" rows="2">${esc(c.notes)}</textarea></label>`;
   }
+  const contactRow = (x) => `<div class="contact-row"><input data-cc="name" placeholder="Name" value="${esc(x.name || "")}"><input data-cc="title" placeholder="Position (e.g. Purchasing Manager)" value="${esc(x.title || "")}">
+    <input data-cc="email" type="email" dir="ltr" placeholder="Email" value="${esc(x.email || "")}"><input data-cc="phone" type="tel" dir="ltr" placeholder="Mobile" value="${esc(x.phone || "")}">
+    <button type="button" class="btn danger-ghost sq" title="Remove" onclick="this.parentNode.remove()">✕</button></div>`;
+  window.addContactRow = (btn, x) => btn.closest("div").previousElementSibling.insertAdjacentHTML("beforeend", contactRow(x || {}));
+  window.pasteContacts = (btn) => {
+    const box = btn.closest("div").previousElementSibling;
+    const host = document.createElement("div"); host.className = "card";
+    host.innerHTML = `<label>One contact per line: Name, Position, email, mobile<textarea rows="4" dir="ltr" placeholder="Charmaine Virrey, Purchasing Manager, name@company.com"></textarea></label>
+      <div class="row end nomb"><button type="button" class="btn navy">Add</button></div>`;
+    btn.closest("div").after(host);
+    host.querySelector("button").onclick = () => {
+      const add = parseContacts(host.querySelector("textarea").value);
+      box.innerHTML = mergeContacts(readContactRows(box), add).map(contactRow).join("");
+      host.remove(); toast(add.length + " contact" + (add.length === 1 ? "" : "s") + " added, press Save");
+    };
+  };
+  const readContactRows = (root) => [...root.querySelectorAll(".contact-row")].map((r) => {
+    const x = {}; r.querySelectorAll("[data-cc]").forEach((i) => (x[i.dataset.cc] = i.value.trim())); return x;
+  }).filter((x) => x.name || x.email);
   function readCompanyForm(root) {
     const c = {}; root.querySelectorAll("[data-c]").forEach((el) => (c[el.dataset.c] = el.value.trim()));
+    c.contacts = mergeContacts([], readContactRows(root));
+    c.contact_person = c.contacts[0] ? c.contacts[0].name : "";
     if (!c.name) { toast("Company name is required", true); return null; }
     return c;
   }
   function companiesScreen() {
     const q = listSearch.companies.toLowerCase();
-    const list = DB.companies.filter((c) => !q || [c.name, c.name_ar, c.contact_person, c.phone, c.email].some((x) => (x || "").toLowerCase().includes(q)))
+    const list = DB.companies.filter((c) => !q || [c.name, c.name_ar, c.contact_person, c.phone, c.email, ...contactsOf(c).flatMap((x) => [x.name, x.email, x.title])].some((x) => (x || "").toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name));
     return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
@@ -983,7 +1093,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="list grid-docs">${list.map((c) => {
         const n = DB.documents.filter((d) => d.company_id === c.id).length;
         return `<div class="card co" onclick="go('#/company/${c.id}')"><div class="av">${esc(c.name[0].toUpperCase())}</div>
-          <div class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${[KINDS[c.kind] || c.kind, c.contact_person, c.phone].filter(Boolean).map(esc).join(" • ")}</small></div>
+          <div class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${[KINDS[c.kind] || c.kind, contactsOf(c).map((x) => x.name).join(", ") || c.contact_person, c.phone].filter(Boolean).map(esc).join(" • ")}</small></div>
           <div class="cnt"><b>${n}</b><small>docs</small></div></div>`;
       }).join("") || `<div class="card empty">🏢<br>The company registry is empty<br><small>Register your clients, suppliers and subcontractors</small></div>`}</div></div>`;
   }

@@ -184,3 +184,12 @@ label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance
 .stamp-prev { width: 120px; height: 120px; object-fit: contain; display: block; margin: 0 auto 10px; }
 .att { align-items: center; } .att-ic { font-size: 22px; } .item.att .grow { min-width: 0; }
 [hidden] { display: none !important; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.chips small { width: 100%; }
+.pchip { border: 1px solid var(--line, #d9dbe5); background: #fff; color: var(--navy, #181A33); border-radius: 20px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.pchip.on { background: var(--navy, #181A33); color: #fff; border-color: var(--navy, #181A33); }
+.contacts { display: grid; gap: 8px; margin-bottom: 8px; }
+.contact-row { display: grid; grid-template-columns: 1fr 1fr 1.2fr 1fr auto; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--line, #e3e5ee); border-radius: 10px; }
+.contact-row input { margin: 0; }
+@media (max-width: 700px) { .contact-row { grid-template-columns: 1fr 1fr; } .contact-row button { grid-column: 2; justify-self: end; } }
+.contacts + .wrap { margin-bottom: 10px; }

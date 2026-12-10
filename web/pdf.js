@@ -136,7 +136,8 @@
     doc.setTextColor(...INK); doc.setFontSize(8.8);
     const extra = [];
     if (c.name_ar) extra.push(c.name_ar);
-    const attn = d.attention || c.contact_person; if (attn) extra.push("Attn: " + attn);
+    const attn = d.attention || c.contact_person;
+    if (attn) attn.split(/\s*\/\s*/).filter(Boolean).forEach((p, i) => extra.push((i ? "         " : "Attn: ") + p));
     if (c.address) extra.push(c.address);
     for (const e0 of extra) {
       const e = arFix(e0); const isAr = AR.test(e); setFont(doc, e, false); doc.setFontSize(isAr ? 10 : 8.8);
