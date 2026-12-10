@@ -172,6 +172,7 @@
       due_date: addDays(newType === "invoice" ? 30 : newType === "proforma" ? 7 : src.dept === "supply" ? 15 : 30), status: "Draft",
       discount: src.discount || 0, vat_rate: src.vat_rate, overhead_pct: 0, profit_pct: 0, paid_amount: 0,
       notes: src.notes, terms: defaultTerms(src.dept, newType), parent_id: src.id,
+      attachments: (src.attachments || []).filter((a) => a.kind === "lpo").map((a) => Object.assign({}, a)),
       items: src.items.map((it) => Object.assign({}, it, src.doc_type === "estimation" && newType !== "estimation"
         ? { rate: Math.round(estimationUnitPrice(src, it) * 100) / 100 } : {})),
     };
@@ -232,7 +233,7 @@
     toast("Preparing PDF…");
     try {
       const p = await docPdf(d);
-      if (mode === "share" && (d.attachments || []).some((x) => !isImg(x)) && navigator.canShare) {
+      if (mode === "share" && (d.attachments || []).some((x) => !isImg(x) && !isLpo(x)) && navigator.canShare) {
         const files = [new File([p.output("blob")], `${d.number}.pdf`, { type: "application/pdf" }), ...(await attFiles(d))];
         if (navigator.canShare({ files })) { try { await navigator.share({ files, title: d.number }); } catch (e) { if (e.name !== "AbortError") throw e; } return; }
       }
@@ -262,7 +263,7 @@
       return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
     } catch (e) { return file; }
   }
-  window.addAttachments = async (id, files) => {
+  window.addAttachments = async (id, files, kind) => {
     const d = getDoc(id); if (!d || !files || !files.length) return;
     d.attachments = d.attachments || [];
     toast("Adding files…");
@@ -270,7 +271,7 @@
       if (f0.size > 20 * 1048576) { toast(`${f0.name} is larger than 20 MB`, true); continue; }
       const f = await shrinkImage(f0), aid = "a" + newId();
       await IDB.put(aid, f);
-      d.attachments.push({ aid, name: f.name, mime: f.type || "application/octet-stream", size: f.size, added: today() });
+      d.attachments.push(Object.assign({ aid, name: kind === "lpo" ? `LPO ${d.lpo_no || ""}`.trim() + (f.name.match(/\.\w+$/) || [""])[0] : f.name, mime: f.type || "application/octet-stream", size: f.size, added: today() }, kind ? { kind } : {}));
     }
     save(); render(); toast("Files added ✓" + (window.JSIGmail.isConnected() ? "" : " – tap ☁️ to share them with the team"));
   };
@@ -281,7 +282,8 @@
     b = await (await drive(`/files/${a.driveId}?alt=media`)).blob();
     b = new File([b], a.name, { type: a.mime }); await IDB.put(a.aid, b); return b;
   }
-  const isImg = (a) => /^image\/(jpeg|jpg|png|webp|gif|heic|heif)/i.test(a.mime || "");
+  const isLpo = (a) => a.kind === "lpo";
+  const isImg = (a) => !isLpo(a) && /^image\/(jpeg|jpg|png|webp|gif|heic|heif)/i.test(a.mime || "");
   const capOf = (a, i) => a.caption || (/^(img|image|photo|whatsapp|pxl|dsc|screenshot)[\s_-]?[\w -]*$/i.test(a.name.replace(/\.\w+$/, "")) ? "Photo " + (i + 1) : a.name.replace(/\.\w+$/, "").replace(/[_]+/g, " "));
   // photos on a document go INSIDE its PDF (attachment pages); other files are sent next to it
   async function photosFor(d) {
@@ -300,7 +302,7 @@
   const docPdf = async (d, c) => window.JSIPDF.makePdf(d, DB.settings, c || company(d.company_id), await photosFor(d));
   async function attFiles(d) {
     const out = [];
-    for (const a of (d.attachments || []).filter((x) => !isImg(x))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
+    for (const a of (d.attachments || []).filter((x) => !isImg(x) && !isLpo(x))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
     return out;
   }
   window.openAttachment = async (id, aid) => {
@@ -310,6 +312,7 @@
   window.removeAttachment = (id, aid) => confirmBox("Remove this file from the document?", async () => {
     const d = getDoc(id), a = (d.attachments || []).find((x) => x.aid === aid);
     d.attachments = d.attachments.filter((x) => x.aid !== aid); save(); render();
+    if (DB.documents.some((o) => (o.attachments || []).some((x) => x.aid === aid))) return; // still used by another document
     IDB.del(aid).catch(() => {});
     if (a && a.driveId && window.JSIGmail.isConnected()) drive(`/files/${a.driveId}`, { method: "DELETE" }).catch(() => {});
   });
@@ -324,8 +327,8 @@
     return `<div class="row"><h3 class="grow">📎 Photos & files (${list.length})</h3>
         <label class="btn gold">＋ Add photos / files<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label></div>
       <div class="card">${list.map((a) => `<div class="item att">
-        <span class="att-ic">${/^image\//.test(a.mime) ? "🖼️" : /pdf/.test(a.mime) ? "📄" : "📁"}</span>
-        <div class="grow link" onclick="openAttachment(${d.id},'${a.aid}')"><div class="ell">${isImg(a) ? "Attachment " + (list.filter(isImg).indexOf(a) + 1) + ": " + esc(capOf(a, list.filter(isImg).indexOf(a))) : esc(a.name)}</div><small class="muted">${isImg(a) ? "in the PDF • " : ""}${fmtSize(a.size)}${a.driveId ? " • ☁️ shared" : " • on this device"}</small></div>
+        <span class="att-ic">${isLpo(a) ? "🧾" : /^image\//.test(a.mime) ? "🖼️" : /pdf/.test(a.mime) ? "📄" : "📁"}</span>
+        <div class="grow link" onclick="openAttachment(${d.id},'${a.aid}')"><div class="ell">${isImg(a) ? "Attachment " + (list.filter(isImg).indexOf(a) + 1) + ": " + esc(capOf(a, list.filter(isImg).indexOf(a))) : esc(a.name)}</div><small class="muted">${isImg(a) ? "in the PDF • " : isLpo(a) ? "client LPO • kept on file, not sent • " : ""}${fmtSize(a.size)}${a.driveId ? " • ☁️ shared" : " • on this device"}</small></div>
         ${isImg(a) ? `<button class="btn ghost sq" title="Caption" onclick="captionAtt(${d.id},'${a.aid}')">✏️</button>` : ""}
         <button class="btn danger-ghost sq" onclick="removeAttachment(${d.id},'${a.aid}')">🗑️</button></div>`).join("") ||
         '<small class="muted">No photos or files yet. Photos are printed in the PDF as attachment pages; other files are sent together with the PDF.</small>'}</div>`;
@@ -348,6 +351,7 @@
       const r = await (await drive("/files?uploadType=multipart&fields=id", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${bd}` },
         body: new Blob([`--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: ${a.mime}\r\n\r\n`, b, `\r\n--${bd}--`]) }, true)).json();
       a.driveId = r.id; changed = true;
+      for (const d2 of DB.documents) for (const a2 of d2.attachments || []) if (a2.aid === a.aid) a2.driveId = r.id; // LPO copy shared by proforma + invoice
     }
     if (changed) { track(); localStorage.setItem(KEY, JSON.stringify(DB)); }
     return changed;
@@ -487,7 +491,7 @@
 
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
-    const nPh = (d.attachments || []).filter(isImg).length, n = (d.attachments || []).length - nPh;
+    const nPh = (d.attachments || []).filter(isImg).length, n = (d.attachments || []).filter((x) => !isLpo(x)).length - nPh;
     const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
@@ -862,7 +866,10 @@ Tel: ${esc(st.phone)}</textarea></label>
     return `<div class="pad narrow">
       <div class="card"><div class="row"><small class="gold grow">${TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
         <h2>${ltr(d.number)}</h2>
-        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}</div>
+        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}
+        ${["quotation", "proforma", "invoice"].includes(t) ? `<div class="wrap">${(d.attachments || []).filter((a) => a.kind === "lpo").map((a) =>
+          `<button class="btn ghost" onclick="openAttachment(${d.id},'${a.aid}')">📄 View client LPO</button>`).join("")}
+          <label class="btn ghost">📷 ${(d.attachments || []).some((a) => a.kind === "lpo") ? "Add another LPO page" : "Add client LPO (photo / PDF)"}<input type="file" multiple accept="image/*,application/pdf" hidden onchange="addAttachments(${d.id}, this.files, 'lpo')"></label></div>` : ""}</div>
       <div class="actions">
         <button class="btn gold" onclick="pdfFor(${d.id},'share')">📤 Share PDF</button>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Send by email</button>
