@@ -34,7 +34,8 @@
     return index;
   }
 
-  function suggest(desc, n) {
+  // dept: "supply" prefers Materials prices, "contracting" prefers Contracting (works / labour / rental) prices
+  function suggest(desc, n, dept) {
     if (!index && !buildIndex()) return [];
     const q = [...new Set(tokens(desc))];
     if (!q.length) return [];
@@ -44,10 +45,18 @@
       const w = index.idf(t) ** 2;
       for (const i of index.inv.get(t) || []) scores.set(i, (scores.get(i) || 0) + w);
     }
-    return [...scores.entries()].map(([i, s]) => ({ e: data.entries[i], score: s / (qn * index.norms[i]) }))
+    const fit = (e) => !dept || !e.k ? 1 : e.k === dept ? 1.12 : 0.85;
+    return [...scores.entries()].map(([i, s]) => ({ e: data.entries[i], score: Math.min(1, s / (qn * index.norms[i])) * fit(data.entries[i]) }))
       .sort((a, b) => b.score - a.score || (b.e.date || "").localeCompare(a.e.date || "")).slice(0, n || 6);
   }
 
+  // Materials (supply) or Contracting (works, installation, labour, rental, transport) when the file has no Category column
+  function guessKind(desc, unit) {
+    const d = String(desc || "");
+    if (/^\s*supply( of)?\b/i.test(d) && !/\b(apply|install|fix|lay|erect|spray|application|installation)\b/i.test(d)) return "supply";
+    return /\b(apply|application|install\w*|fix(ing)?|lay(ing)?|erect\w*|works?|labou?r|manpower|mobili[sz]ation|excavat\w*|dismantl\w*|remov\w*|repair\w*|testing|commissioning|maintenance|services?|rental|rent|hire|hiring|transport\w*|shifting|operator|painting|plastering|tiling|disposal|charges?|meal)\b/i.test(d)
+      || /^(day|days|month|months|hr|hrs|hour|hours|week|weeks|shift|job)$/i.test(String(unit || "").trim()) ? "contracting" : "supply";
+  }
   // ---- Excel import (SheetJS). Accepts the "Price List" sheet, or any sheet with description / unit / price columns.
   function pickCol(headers, tests) {
     for (const t of tests) { const i = headers.findIndex((h) => t.test(h)); if (i >= 0) return i; }
@@ -62,7 +71,7 @@
     const H = rows[hi].map((h) => String(h || "").toLowerCase());
     const c = { d: pickCol(H, [/item description/, /desc/]), u: pickCol(H, [/^unit$/, /unit(?!.*price)/]), p: pickCol(H, [/unit price/, /rate/, /price/]),
       s: pickCol(H, [/supplier/, /vendor/]), lpo: pickCol(H, [/lpo no/, /lpo/, /po no/]), date: pickCol(H, [/lpo date/, /date/]),
-      proj: pickCol(H, [/project/]), qty: pickCol(H, [/^qty/, /quantity/]) };
+      proj: pickCol(H, [/project/]), qty: pickCol(H, [/^qty/, /quantity/]), k: pickCol(H, [/^category$/, /^(main )?category/, /^type$/]), sub: pickCol(H, [/sub-?\s*category/]) };
     if (c.p < 0) throw new Error("Could not find the Unit Price column in the file");
     const groups = new Map();
     for (const r of rows.slice(hi + 1)) {
@@ -71,8 +80,9 @@
       const desc = String(r[c.d]).replace(/\s+/g, " ").trim(), unit = c.u >= 0 ? String(r[c.u] || "").trim() : "";
       let date = c.date >= 0 ? r[c.date] : null;
       date = date instanceof Date ? date.toISOString().slice(0, 10) : date ? String(date).slice(0, 10) : "";
-      const k = normKey(desc, unit);
-      const g = groups.get(k) || { d: desc, u: unit, p: price, lo: price, hi: price, n: 0, s: [], lpo: "", date: "", proj: "" };
+      const cat = c.k >= 0 && r[c.k] ? (/contract|work|service|labou?r|rental|hire/i.test(String(r[c.k])) ? "contracting" : "supply") : guessKind(desc, unit);
+      const k = normKey(desc, unit) + "|" + cat;
+      const g = groups.get(k) || { d: desc, u: unit, p: price, lo: price, hi: price, n: 0, s: [], lpo: "", date: "", proj: "", k: cat, sub: c.sub >= 0 ? String(r[c.sub] || "") : "" };
       g.n++; g.lo = Math.min(g.lo, price); g.hi = Math.max(g.hi, price);
       const sup = c.s >= 0 ? String(r[c.s] || "").trim() : "";
       if (sup && !g.s.includes(sup)) g.s.push(sup);

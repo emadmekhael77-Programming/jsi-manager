@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.5"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.6"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -833,7 +833,7 @@
       paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: P().extractFromMail(m),
       mail: { id: m.id, threadId: m.threadId, messageId: m.messageId, references: m.references, from: m.from.email, subject: m.subject } };
     let priced = 0;
-    if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
+    if (P().count()) d.items.forEach((it) => { const r = P().suggest(it.description, 1, dept)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, type); priced++; } });
     DB.documents.push(d); save();
     toast(d.items.length ? `Found ${d.items.length} items in the email${priced ? `, ${priced} priced from the list` : ""}. Please review.` : `${TYPE_AR[type]} created, add the items`);
     go("#/edit/" + d.id);
@@ -1115,7 +1115,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   function hintHtml(it) {
     if (it.ref) return `📒 Reference: ${ltr(money(it.ref.p) + " AED")} from ${esc(it.ref.s)}${it.ref.lpo ? " (LPO " + esc(it.ref.lpo) + ")" : ""}`;
     if (!P() || !P().count() || !(it.description || "").trim()) return "";
-    const r = P().suggest(it.description, 1)[0];
+    const r = P().suggest(it.description, 1, draft.dept)[0];
     return r && r.score >= 0.3 ? `💡 Closest item: ${esc(r.e.d.slice(0, 60))} – ${ltr(money(r.e.p) + " AED/" + r.e.u)}` : "";
   }
   // Orders below the cash limit (default AED 10,000 incl. VAT) are cash: the Payment term switches automatically.
@@ -1180,7 +1180,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     $("#pi_ok").onclick = () => {
       const found = parsePastedItems($("#pi_txt").value);
       if (!found.length) return toast("No item lines found. Each line needs a description, a quantity and a unit.", true);
-      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) applySuggestion(it, r.e, draft.doc_type); } });
+      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1, draft.dept)[0]; if (r && r.score >= 0.45) applySuggestion(it, r.e, draft.doc_type); } });
       draft.items = draft.items.filter((it) => (it.description || "").trim()).concat(found);
       closeModal(); renderItems(); toast(`Added ${found.length} item${found.length === 1 ? "" : "s"} – please check them`);
     };
@@ -1193,7 +1193,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       const found = P().extractFromMail(m);
       if (!found.length) return toast("No item lines found in this email. Add them with + Add item.", true);
       let priced = 0;
-      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); priced++; } }
+      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1, draft.dept)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); priced++; } }
         it.rate = it.rate || 0; it.material = it.material || 0; it.labour = it.labour || 0; });
       draft.items = draft.items.filter((it) => (it.description || "").trim()).concat(found);
       renderItems(); toast(`Added ${found.length} items from the email${priced ? `, ${priced} priced` : ""}`);
@@ -1437,7 +1437,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   function sellPrice(cost) { return Math.round(cost * (1 + num(DB.settings.suggest_markup) / 100) * 100) / 100; }
   function applySuggestion(it, e, type) {
     if (!it.unit || it.unit === "Nos") it.unit = normUnit(e.u) || it.unit;
-    if (type === "estimation") it.material = e.p;
+    if (type === "estimation") { if (e.k === "contracting") { it.labour = e.p; it.material = 0; } else it.material = e.p; }
     else if (type !== "inquiry") it.rate = sellPrice(e.p);
     it.ref = { p: e.p, s: e.lastSup || (e.s || [])[0] || "", lpo: e.lpo, date: e.date };
   }
@@ -1452,16 +1452,21 @@ Tel: ${esc(st.phone)}</textarea></label>
     if (!info) return banner("Price List", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
       <small>Upload the Excel file (LPO Items & Prices). It stays on this device only and is never uploaded.</small><br>
       <label class="btn gold">📥 Import Excel file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
-    const q = priceSearch.q.trim();
-    const list = q ? P().suggest(q, 40).map((x) => x.e) : info.entries.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 60);
+    const q = priceSearch.q.trim(), kf = priceSearch.k || "";
+    const list = (q ? P().suggest(q, 80, kf || undefined).map((x) => x.e) : info.entries.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""))).filter((e) => !kf || e.k === kf).slice(0, q ? 40 : 60);
+    const nK = (k) => info.entries.filter((e) => e.k === k).length;
     return banner("Price List", `${info.entries.length} items • ${info.file}`) + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search an item (e.g. upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
         <label class="btn ghost">📥 Update file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
+      ${nK("supply") + nK("contracting") ? `<div class="chips">${[["", "All", info.entries.length], ["supply", "🧱 Materials", nK("supply")], ["contracting", "🛠️ Contracting", nK("contracting")]].map(([k, l, n]) =>
+        `<button class="pchip ${kf === k ? "on" : ""}" onclick="priceKind('${k}')">${l} (${n})</button>`).join("")}</div>` : ""}
       <small class="muted">${q ? "Closest matches" : "Latest prices"} • These are purchase (cost) prices. Suggested selling price = cost + ${esc(DB.settings.suggest_markup)}%</small>
       <div class="list grid-docs">${list.map((e) => `<div class="card price"><b>${esc(e.d)}</b>
+        ${e.k ? `<small class="muted">${e.k === "contracting" ? "🛠️ Contracting" : "🧱 Materials"}${e.sub ? " • " + esc(e.sub) : ""}</small>` : ""}
         <div class="kv"><span>Last price</span><b>${priceLine(e)}</b></div>
         <small class="muted">${esc(e.lastSup || (e.s || []).join(", "))}${e.lpo ? " • LPO " + esc(e.lpo) : ""}${e.date ? " • " + ltr(e.date) : ""}${e.n > 1 ? ` • ${e.n} times` : ""}</small></div>`).join("") || '<div class="card empty">No results</div>'}</div></div>`;
   }
+  window.priceKind = (k) => { priceSearch.k = k; render(); };
   window.searchPrices = (v) => { priceSearch.q = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   window.importPrices = async (file) => {
     if (!file) return;
@@ -1472,12 +1477,13 @@ Tel: ${esc(st.phone)}</textarea></label>
   window.clearPrices = () => confirmBox("Clear the price list from this device?", () => { P().clear(); toast("Cleared"); render(); });
   window.suggestModal = (i) => {
     const it = draft.items[i];
-    const res = P().suggest(it.description, 8);
+    const res = P().suggest(it.description, 8, draft.dept);
     if (!P().count()) return toast("Upload the price list first (Price List)", true);
     modal(`<h3>💡 Suggested prices</h3><small class="muted">${esc(it.description)}</small>
       <div class="list">${res.map((x, k) => `<div class="card price pick-s" onclick="useSuggestion(${i},${k})"><b>${esc(x.e.d)}</b>
         <div class="kv"><span>Cost</span><b>${priceLine(x.e)}</b></div>
-        <div class="kv"><span>${draft.doc_type === "estimation" ? "Goes into the cost field" : draft.doc_type === "inquiry" ? "For reference only" : "Suggested selling price"}</span><b>${draft.doc_type === "estimation" || draft.doc_type === "inquiry" ? money(x.e.p) : money(sellPrice(x.e.p))}</b></div>
+        ${x.e.k ? `<small class="chip" style="--c:${x.e.k === "contracting" ? "#7A4FD6" : "#2F6FD6"}">${x.e.k === "contracting" ? "Contracting" : "Materials"}${x.e.sub ? " • " + esc(x.e.sub) : ""}</small>` : ""}
+        <div class="kv"><span>${draft.doc_type === "estimation" ? (x.e.k === "contracting" ? "Goes into " + (draft.dept === "supply" ? "Transport" : "Labour") + "/unit (all-in works price)" : "Goes into " + (draft.dept === "supply" ? "Purchase" : "Material") + "/unit") : draft.doc_type === "inquiry" ? "For reference only" : "Suggested selling price"}</span><b>${draft.doc_type === "estimation" || draft.doc_type === "inquiry" ? money(x.e.p) : money(sellPrice(x.e.p))}</b></div>
         <small class="muted">${esc(x.e.lastSup || "")}${x.e.lpo ? " • LPO " + esc(x.e.lpo) : ""}${x.e.date ? " • " + ltr(x.e.date) : ""} • match ${Math.round(x.score * 100)}%</small></div>`).join("") || '<div class="card empty">No similar item in the list</div>'}</div>
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
     window.__sugg = res;
@@ -1486,7 +1492,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   window.suggestAll = () => {
     if (!P().count()) return toast("Upload the price list first", true);
     let n = 0;
-    draft.items.forEach((it) => { if (!it.description) return; const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); n++; } });
+    draft.items.forEach((it) => { if (!it.description) return; const r = P().suggest(it.description, 1, draft.dept)[0]; if (r && r.score >= 0.45) { applySuggestion(it, r.e, draft.doc_type); n++; } });
     renderItems(); toast(n ? `${n} items priced from the list. Please review.` : "No close enough prices found");
   };
 
