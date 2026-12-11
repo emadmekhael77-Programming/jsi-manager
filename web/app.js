@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.0"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.1"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -769,6 +769,7 @@
       <small class="muted">${items.length} item${items.length === 1 ? "" : "s"} are copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
       <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
+      <label>Delivery to (optional – supplier prices include delivery)<input id="as_del" placeholder="e.g. project site, Jebel Ali, Dubai"></label>
       <small class="muted">The project name is hidden from suppliers.</small>
       <p><b>Suppliers</b></p><div class="list" id="as_list">${sups.map((c) => `<label class="check"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}</small></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
@@ -780,7 +781,7 @@
       for (const cid of ids) {
         const sc = company(cid), ac = contactsOf(sc)[0];
         const d = { id: newId(), dept, doc_type: "inquiry", number: nextNumber(dept, "inquiry"), date: today(), due_date: addDays(3),
-          company_id: cid, attention: ac ? cLabel(ac) : "", project: "", subject: $("#as_sub").value.trim(), reference: "",
+          company_id: cid, attention: ac ? cLabel(ac) : "", project: "", delivery_to: $("#as_del").value.trim(), subject: $("#as_sub").value.trim(), reference: "",
           status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: 0, profit_pct: 0, paid_amount: 0, notes: "",
           terms: defaultTerms(dept, "inquiry"), parent_id: src ? src.id : null, source_mail: m ? m.id : undefined,
           items: items.map((it) => ({ description: it.description || "", unit: it.unit || "", qty: +it.qty || 0, rate: 0, material: 0, labour: 0 })) };
@@ -1003,7 +1004,8 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div class="grid-f">${f("attention", "Attention (Attn)")}${f("number", "Document No.", 'dir="ltr"')}
           ${f("date", "Date", 'type="date"')}${f("due_date", DUE_AR[t], 'type="date"')}
           ${f("project", "Project")}${f("reference", t === "proforma" || t === "invoice" ? "Reference (quotation no.)" : "Reference (quote no.)")}
-          ${["quotation", "proforma", "invoice"].includes(t) ? f("lpo_no", "Client LPO No.", 'dir="ltr"') : ""}</div>
+          ${["quotation", "proforma", "invoice"].includes(t) ? f("lpo_no", "Client LPO No.", 'dir="ltr"') : ""}
+          ${t === "inquiry" ? f("delivery_to", "Delivery to (prices incl. delivery)", 'placeholder="e.g. project site, Jebel Ali, Dubai"') : ""}</div>
         ${f("subject", "Subject")}
         <label>Status<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
       <div class="row"><h3 class="grow">Items</h3>${d.mail && d.mail.id ? `<button class="btn ghost" onclick="itemsFromMail()">📥 Items from email</button>` : ""}<button class="btn ghost" onclick="pasteItems()">📋 Paste items</button><button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>

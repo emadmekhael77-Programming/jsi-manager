@@ -157,6 +157,7 @@
     const meta = [[noLabel, d.number], ["Date", niceDate(d.date)]];
     if (d.reference) meta.push([t === "proforma" ? "Quotation Ref." : "Your / Our Ref.", d.reference]);
     if (d.lpo_no) meta.push(["LPO No.", d.lpo_no]);
+    if (t === "inquiry" && d.delivery_to) meta.push(["Delivery To", d.delivery_to]);
     if (d.due_date) meta.push([dueLabel, niceDate(d.due_date)]);
     if (d.project && !(t === "inquiry" && /Supplier|Subcontractor/.test(c.kind || ""))) meta.push(["Project", d.project]); // project hidden from suppliers
     if (t === "invoice" && st.trn) meta.push(["Supplier TRN", st.trn]);
@@ -184,7 +185,8 @@
       y += 1.5;
     }
     const intro = t === "inquiry"
-      ? "Dear Sir / Madam,\nWe kindly request your best quotation for the following items. Please fill in your unit prices and return this inquiry, or send your formal quotation quoting our inquiry number."
+      ? "Dear Sir / Madam,\nWe kindly request your best quotation for the following items. Please fill in your unit prices and return this inquiry, or send your formal quotation quoting our inquiry number." +
+        (d.delivery_to ? `\nPrices to include delivery to ${d.delivery_to}.` : "")
       : t === "quotation" ? "Dear Sir / Madam,\nThank you for your inquiry. We are pleased to submit our offer as follows:" : "";
     if (intro) {
       doc.setFont("helvetica", "normal"); doc.setFontSize(8.8); doc.setTextColor(...INK);
