@@ -701,7 +701,8 @@
       <div class="card">${known ? `<div class="row nomb"><span class="grow">🏢 Registered company: <b>${esc(known.name)}</b></span>${contactsOf(known).some((x) => (x.email || "").toLowerCase() === m.from.email.toLowerCase()) ? "" : `<button class="btn ghost" onclick="contactFromMail('${id}')">＋ Add ${esc(m.from.name || m.from.email)} to contacts</button>`}</div>` : `<div class="row nomb"><span class="grow">Sender is not in the company registry</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ Register company</button></div>`}</div>
       <div class="actions">
         <button class="btn navy" onclick="replyModal('${id}')">↩️ Reply with attachment (quotation / invoice / any document)</button>
-        <button class="btn ghost" onclick="docFromMail('${id}')">📝 Create document from this email</button></div>
+        <button class="btn ghost" onclick="docFromMail('${id}')">📝 Create document from this email</button>
+        <button class="btn ghost" onclick="askSuppliers(null,'${id}')">📨 Send this inquiry to suppliers</button></div>
       ${linked.length ? `<h3>Documents linked to this email</h3><div class="list">${linked.map((d) => docCard(d, true)).join("")}</div>` : ""}</div>`;
   }
   window.openAtt = async (id, i) => {
@@ -739,6 +740,51 @@
     modal(`<h3>New document from email</h3>${["supply", "contracting"].map((dept) => `<p><b>${DEPT_AR[dept]} Department</b></p><div class="wrap">${TYPES.map((t) =>
       `<button class="btn ghost" onclick="closeModal();makeDocFromMail('${id}','${dept}','${t}')">${TYPE_ICON[t]} ${TYPE_AR[t]}</button>`).join("")}</div>`).join("")}
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
+  };
+  // ---- a client's inquiry → inquiries to suppliers with the same items (no client name, no prices)
+  window.askSuppliers = (srcId, mailId) => {
+    const src = srcId ? getDoc(srcId) : null, m = mailId ? MSG[mailId] : null;
+    const items = src ? src.items : P().extractFromMail(m);
+    const subject = src ? src.subject : m.subject.replace(/^(re|fw|fwd):\s*/i, "");
+    const sups = DB.companies.filter((c) => /Supplier|Subcontractor/.test(c.kind || "")).sort((a, b) => a.name.localeCompare(b.name));
+    modal(`<h3>📨 Inquiry to suppliers</h3>
+      <small class="muted">${items.length} item${items.length === 1 ? "" : "s"} are copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
+      <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
+      <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
+      <label>Project / location (optional – leave out anything that names the client)<input id="as_proj" value="${esc(src ? src.project || "" : "")}"></label>
+      <p><b>Suppliers</b></p><div class="list" id="as_list">${sups.map((c) => `<label class="check"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}</small></label>`).join("") ||
+        '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create inquiries</button></div>`);
+    $("#as_ok").onclick = () => {
+      const ids = [...document.querySelectorAll("#as_list input:checked")].map((x) => +x.value);
+      if (!ids.length) return toast("Select at least one supplier", true);
+      const dept = $("#as_dept").value, made = [];
+      for (const cid of ids) {
+        const sc = company(cid), ac = contactsOf(sc)[0];
+        const d = { id: newId(), dept, doc_type: "inquiry", number: nextNumber(dept, "inquiry"), date: today(), due_date: addDays(3),
+          company_id: cid, attention: ac ? cLabel(ac) : "", project: $("#as_proj").value.trim(), subject: $("#as_sub").value.trim(), reference: "",
+          status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: 0, profit_pct: 0, paid_amount: 0, notes: "",
+          terms: defaultTerms(dept, "inquiry"), parent_id: src ? src.id : null, source_mail: m ? m.id : undefined,
+          items: items.map((it) => ({ description: it.description || "", unit: it.unit || "", qty: +it.qty || 0, rate: 0, material: 0, labour: 0 })) };
+        DB.documents.push(d); made.push(d);
+      }
+      save();
+      if (made.length === 1) { closeModal(); toast(`Inquiry ${made[0].number} created`); return go("#/doc/" + made[0].id); }
+      modal(`<h3>✅ ${made.length} supplier inquiries created</h3><div class="list">${made.map((d) => `<div class="item"><div class="grow"><b>${esc(company(d.company_id).name)}</b><br><small class="muted">${ltr(d.number)}</small></div>
+        <button class="btn navy" onclick="emailDoc(${d.id})">📧 Email</button><button class="btn ghost" onclick="pdfFor(${d.id},'share')">📤 Share</button></div>`).join("")}</div>
+        <div class="row end">${DB.settings.google_client_id ? `<button class="btn gold" id="as_all">✉️ Email all from ${esc(DB.settings.mail_from)}</button>` : ""}<button class="btn text" onclick="closeModal();go('#/dept/${dept}/inquiry')">Done</button></div>`);
+      const all = $("#as_all");
+      if (all) all.onclick = async () => {
+        const st = DB.settings; closeModal(); let sent = 0, skip = [];
+        for (const d of made) {
+          const c = company(d.company_id), r = recipients(d, c);
+          if (!r.to) { skip.push(c.name); continue; }
+          await sendDocsViaGmail({ to: r.to, cc: r.cc, subject: `Inquiry ${d.number} – ${st.brand}`, body: fillTemplate(st.mail_body || "", d, c), docIds: [d.id] }); sent++;
+        }
+        toast(`${sent} inquir${sent === 1 ? "y" : "ies"} sent${skip.length ? ". No email for: " + skip.join(", ") : ""}`, !!skip.length);
+        go("#/dept/" + dept + "/inquiry");
+      };
+    };
   };
   window.makeDocFromMail = (id, dept, type) => {
     const m = MSG[id], c = ensureCompanyFromMail(m);
@@ -890,6 +936,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
         <label class="btn ghost">📎 Add photos / files${(d.attachments || []).length ? ` (${d.attachments.length})` : ""}<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label>
         ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 Convert to ${TYPE_AR[nt]}</button>`).join("")}
+        ${["inquiry", "estimation", "quotation"].includes(t) && (d.items || []).length && !(t === "inquiry" && /Supplier|Subcontractor/.test((c || {}).kind || "")) ? `<button class="btn ghost" onclick="askSuppliers(${d.id})">📨 Send inquiry to suppliers</button>` : ""}
       </div>
       <div class="row"><label class="grow">Status <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
         <button class="btn ghost" onclick="dupDoc(${d.id})">📄 Duplicate</button><button class="btn danger-ghost" onclick="delDoc(${d.id})">🗑️ Delete</button></div>
