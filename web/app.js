@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.4"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.5"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1629,27 +1629,39 @@ Tel: ${esc(st.phone)}</textarea></label>
       KG: "kg", LTR: "Ltr", TRIP: "Trip", DAY: "Day", MONTH: "Month", HR: "Hr", BOX: "Box", CTN: "Box", PKT: "Box", LOT: "Lot", PALLET: "Pallet", LOAD: "Load" };
     return m[String(u || "").toUpperCase()] || u;
   }
-  const priceSearch = { q: "" };
+  const priceSearch = { q: "", sort: "date", dir: -1, sub: "" };
   function pricesScreen() {
     const info = P().info();
     if (!info) return banner("Price List", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
       <small>Upload the Excel file (LPO Items & Prices). It stays on this device only and is never uploaded.</small><br>
       <label class="btn gold">📥 Import Excel file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
     const q = priceSearch.q.trim(), kf = priceSearch.k || "";
-    const list = (q ? P().suggest(q, 80, kf || undefined).map((x) => x.e) : info.entries.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""))).filter((e) => !kf || e.k === kf).slice(0, q ? 40 : 60);
+    // every item is listed; search keeps items containing all the words (falls back to similar items)
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const base = info.entries.filter((e) => (!kf || e.k === kf) && (!priceSearch.sub || e.sub === priceSearch.sub));
+    let list = words.length ? base.filter((e) => { const t = [e.d, e.sub, e.lastSup, (e.s || []).join(" "), e.lpo].join(" ").toLowerCase(); return words.every((w) => t.includes(w)); }) : base.slice();
+    const fuzzy = words.length && !list.length;
+    if (fuzzy) list = P().suggest(q, 60, kf || undefined).map((x) => x.e).filter((e) => !priceSearch.sub || e.sub === priceSearch.sub);
+    const S = priceSearch.sort, D = priceSearch.dir, key = { item: (e) => (e.d || "").toLowerCase(), price: (e) => +e.p || 0, sup: (e) => (e.lastSup || "").toLowerCase(), date: (e) => e.date || "", n: (e) => e.n || 0 }[S];
+    if (!fuzzy) list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * D; });
+    const subs = [...new Set(info.entries.filter((e) => !kf || e.k === kf).map((e) => e.sub).filter(Boolean))].sort();
+    const th = (k, l, cls) => `<th class="${cls || ""} sortable" onclick="priceSort('${k}')">${l}${S === k ? (D > 0 ? " ▲" : " ▼") : ""}</th>`;
     const nK = (k) => info.entries.filter((e) => e.k === k).length;
     return banner("Price List", `${info.entries.length} items • ${info.file}`) + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search an item (e.g. upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
         <label class="btn ghost">📥 Update file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
       ${nK("supply") + nK("contracting") ? `<div class="chips">${[["", "All", info.entries.length], ["supply", "🧱 Materials", nK("supply")], ["contracting", "🛠️ Contracting", nK("contracting")]].map(([k, l, n]) =>
         `<button class="pchip ${kf === k ? "on" : ""}" onclick="priceKind('${k}')">${l} (${n})</button>`).join("")}</div>` : ""}
-      <small class="muted">${q ? "Closest matches" : "Latest prices"} • These are purchase (cost) prices. Suggested selling price = cost + ${esc(DB.settings.suggest_markup)}%</small>
-      <div class="list grid-docs">${list.map((e) => `<div class="card price"><b>${esc(e.d)}</b>
-        ${e.k ? `<small class="muted">${e.k === "contracting" ? "🛠️ Contracting" : "🧱 Materials"}${e.sub ? " • " + esc(e.sub) : ""}</small>` : ""}
-        <div class="kv"><span>Last price</span><b>${priceLine(e)}</b></div>
-        <small class="muted">${esc(e.lastSup || (e.s || []).join(", "))}${e.lpo ? " • LPO " + esc(e.lpo) : ""}${e.date ? " • " + ltr(e.date) : ""}${e.n > 1 ? ` • ${e.n} times` : ""}</small></div>`).join("") || '<div class="card empty">No results</div>'}</div></div>`;
+      <div class="row nomb">${subs.length ? `<select class="grow" onchange="priceSub(this.value)"><option value="">All categories (${subs.length})</option>${subs.map((x) => `<option ${x === priceSearch.sub ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
+        <small class="muted">${fuzzy ? "No exact match – closest items" : `<b>${list.length}</b> of ${info.entries.length} items`} • cost prices (sell = cost + ${esc(DB.settings.suggest_markup)}%)</small></div>
+      <div class="ptable-wrap"><table class="ptable"><thead><tr><th class="c-n">#</th>${th("item", "Item")}<th class="c-u">Unit</th>${th("price", "Last price", "c-p")}<th class="c-r">Range</th>${th("sup", "Supplier", "c-s")}${th("date", "Date", "c-d")}${th("n", "×", "c-t")}</tr></thead>
+        <tbody>${list.map((e, i) => `<tr><td class="c-n">${i + 1}</td><td class="c-i"><span class="t" title="${esc(e.d)}" onclick="this.classList.toggle('open')">${esc(e.d)}</span>${e.sub && !priceSearch.sub ? `<small>${e.k === "contracting" ? "🛠️" : "🧱"} ${esc(e.sub)}</small>` : ""}</td><td class="c-u">${esc(e.u || "")}</td>
+          <td class="c-p" dir="ltr">${money(e.p)}</td><td class="c-r" dir="ltr">${e.lo !== e.hi ? money(e.lo) + "–" + money(e.hi) : ""}</td><td class="c-s">${esc(e.lastSup || (e.s || []).join(", "))}</td><td class="c-d" dir="ltr">${esc(e.date || "")}</td><td class="c-t">${e.n > 1 ? e.n : ""}</td></tr>`).join("")
+          || '<tr><td colspan="8" class="muted" style="text-align:center;padding:20px">No results</td></tr>'}</tbody></table></div></div>`;
   }
-  window.priceKind = (k) => { priceSearch.k = k; render(); };
+  window.priceKind = (k) => { priceSearch.k = k; priceSearch.sub = ""; render(); };
+  window.priceSub = (v) => { priceSearch.sub = v; render(); };
+  window.priceSort = (k) => { if (priceSearch.sort === k) priceSearch.dir *= -1; else { priceSearch.sort = k; priceSearch.dir = k === "date" || k === "n" ? -1 : 1; } render(); };
   window.searchPrices = (v) => { priceSearch.q = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   window.importPrices = async (file) => {
     if (!file) return;

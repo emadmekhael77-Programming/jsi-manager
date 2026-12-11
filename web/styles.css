@@ -216,3 +216,27 @@ label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance
 .mailhdr { font-size: 13px; margin: 2px 0; word-break: break-all; }
 .mailframe { width: 100%; min-height: 200px; border: 0; border-radius: 8px; background: #fff; display: block; margin: 8px 0; }
 .seg.seg4 { display: flex; flex-wrap: nowrap; grid-template-columns: none; } .seg.seg4 > button { flex: 1 1 0; min-width: 0; }
+/* price list: compact table */
+.ptable-wrap { background: #fff; border-radius: 12px; overflow: auto; max-height: calc(100vh - 260px); margin-top: 8px; border: 1px solid #e8e2d4; }
+.ptable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ptable th { position: sticky; top: 0; background: var(--navy); color: #fff; text-align: left; padding: 7px 8px; font-weight: 700; white-space: nowrap; z-index: 1; }
+.ptable th.sortable { cursor: pointer; user-select: none; }
+.ptable td { padding: 5px 8px; border-bottom: 1px solid #f0ece2; vertical-align: top; }
+.ptable tbody tr:nth-child(even) { background: #faf8f3; }
+.ptable tbody tr:hover { background: #fff4e0; }
+.ptable .c-n, .ptable .c-t { color: #999; text-align: right; width: 1%; white-space: nowrap; }
+.ptable .c-i small { display: block; color: #8a8577; font-size: 11px; }
+.ptable .c-u { white-space: nowrap; color: #555; }
+.ptable .c-p { text-align: right; font-weight: 700; white-space: nowrap; color: var(--navy); }
+.ptable .c-r { text-align: right; white-space: nowrap; color: #888; font-size: 11.5px; }
+.ptable .c-s { color: #555; max-width: 220px; }
+.ptable .c-d { white-space: nowrap; color: #777; }
+@media (max-width: 700px) {
+  .ptable .c-r, .ptable .c-t, .ptable .c-n, .ptable .c-s { display: none; }
+  .ptable { font-size: 12px; }
+  .ptable-wrap { max-height: calc(100vh - 300px); }
+}
+.ptable thead th { color: #fff !important; font-size: 12px; }
+.ptable .c-i .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.ptable .c-i .t.open { -webkit-line-clamp: unset; display: block; }
+@media (max-width: 700px) { .pad select.grow { min-width: 60%; } }
