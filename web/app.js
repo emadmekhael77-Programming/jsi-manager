@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.8"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.9"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -712,7 +712,9 @@
     let body;
     if (MAIL.loading) body = `<div class="card empty">⏳ Loading…</div>`;
     else if (MAIL.error) body = `<div class="card empty">⚠️ ${esc(MAIL.error)}<br><button class="btn navy" onclick="loadInbox()">Try again</button></div>`;
-    else if (!MAIL.list) body = `<div class="card empty">📥<br>Sign in to see your emails<br><button class="btn gold" onclick="loadInbox()">🔐 Sign in with Google</button></div>`;
+    else if (!MAIL.list) body = window.JSIGmail.wasConnected()
+      ? `<div class="card empty">📥<br>Google sign-in renews every hour for security.<br><button class="btn gold" onclick="loadInbox()">🔄 Reconnect & load emails</button><br><small class="muted">One tap – no password needed.</small></div>`
+      : `<div class="card empty">📥<br>Sign in to see your emails<br><button class="btn gold" onclick="loadInbox()">🔐 Sign in with Google</button></div>`;
     else body = MAIL.list.map((m) => {
       const known = companyOfMail(m.from.email);
       return `<div class="card mail ${m.unread ? "unread" : ""}" onclick="go('#/mail/${m.id}')">
@@ -1669,7 +1671,9 @@ Tel: ${esc(st.phone)}</textarea></label>
       case "companies": html = companiesScreen(); break;
       case "company": html = companyScreen(parts[1]); sub = true; title = parts[1] === "new" ? "New company" : "Edit company"; break;
       case "settings": html = settingsScreen(); break;
-      case "inbox": html = inboxScreen(); break;
+      case "inbox": html = inboxScreen();
+        if (!MAIL.list && !MAIL.loading && !MAIL.error && window.JSIGmail.isConnected()) setTimeout(() => window.loadInbox(), 0); // still signed in: load straight away
+        break;
       case "prices": html = pricesScreen(); break;
       case "mail": html = mailScreen(parts[1]); sub = true; title = "Message"; break;
       default: html = dashboard();
@@ -1791,7 +1795,7 @@ Tel: ${esc(st.phone)}</textarea></label>
   // ------------------------------------------------------------------ login (device lock)
   // No server: the password is checked on this device against a salted PBKDF2 hash. The default
   // login is the company name + trade licence number; change it in Settings > Login.
-  const AUTH_KEY = "jsi_auth_v1", SESS_KEY = "jsi_session_v1", SESSION_DAYS = 30;
+  const AUTH_KEY = "jsi_auth_v1", SESS_KEY = "jsi_session_v1", SESSION_DAYS = 365;
   const DEFAULT_AUTH = { users: ["jsi", "jsi design fit and supply", "jsi design fit", "jsi decoration", "jsi decoration design & fit-out est."],
     salt: "c5d937384ddfeb13c2b1fd18bbe04f99", hash: "1c1d5db1276dbb71d6a7c3f6091ddf8a28e1e668c4e1ca2028920651384c866f", iter: 150000 };
   const normUser = (u) => (u || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "");

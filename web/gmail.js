@@ -5,6 +5,9 @@
   const SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive.file";
   const API = "https://gmail.googleapis.com/gmail/v1/users/me";
   let token = null, tokenExp = 0, tokenClient = null, gisLoaded = null;
+  // keep the Google sign-in across app restarts on this device (Google tokens last about 1 hour; then one tap renews it, no password)
+  const TOK_KEY = "jsi_gtok_v1";
+  try { const s = JSON.parse(localStorage.getItem(TOK_KEY)); if (s && s.exp > Date.now() + 60000) { token = s.t; tokenExp = s.exp; } } catch (e) {}
 
   function loadGis() {
     if (gisLoaded) return gisLoaded;
@@ -28,7 +31,7 @@
         callback: (r) => {
           if (r.error) return rej(new Error(r.error_description || r.error));
           token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000;
-          localStorage.setItem("jsi_gmail_connected", "1");
+          localStorage.setItem("jsi_gmail_connected", "1"); localStorage.setItem(TOK_KEY, JSON.stringify({ t: token, exp: tokenExp }));
           res(token);
         },
         error_callback: (e) => rej(new Error(e.message || e.type || "Sign-in was cancelled")),
@@ -40,7 +43,7 @@
   async function api(clientId, path, opts) {
     const t = await getToken(clientId, true);
     const r = await fetch(API + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: "Bearer " + t }, (opts && opts.headers) || {}) }));
-    if (r.status === 401) { token = null; throw new Error("Session expired, tap Refresh again"); }
+    if (r.status === 401) { token = null; localStorage.removeItem(TOK_KEY); throw new Error("Google sign-in expired – tap Refresh (no password needed)"); }
     if (!r.ok) throw new Error("Gmail: " + r.status + " " + (await r.text()).slice(0, 160));
     return r.json();
   }
@@ -156,7 +159,7 @@
 
   function disconnect() {
     if (token && window.google && google.accounts) google.accounts.oauth2.revoke(token, () => {});
-    token = null; tokenExp = 0; localStorage.removeItem("jsi_gmail_connected");
+    token = null; tokenExp = 0; localStorage.removeItem("jsi_gmail_connected"); localStorage.removeItem(TOK_KEY);
   }
   window.JSIGmail = { listInbox, getMessage, getAttachment, send, getToken, disconnect,
     isConnected: () => !!token && Date.now() < tokenExp, wasConnected: () => localStorage.getItem("jsi_gmail_connected") === "1" };
