@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.7.7"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.7.8"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -416,7 +416,7 @@
   function fillTemplate(tpl, d, c) {
     const st = DB.settings;
     const map = { contact: dearLine(d, c), doctype: TYPE_EN[d.doc_type].toLowerCase() === "inquiry" ? "inquiry / request for quotation" : TYPE_EN[d.doc_type].toLowerCase(),
-      number: d.number, project: d.project ? ` for ${d.project}` : "", signatory: senderBlock(st), brand: st.brand || "",
+      number: d.number, project: d.project && !toSupplier(d, c) ? ` for ${d.project}` : "", signatory: senderBlock(st), brand: st.brand || "",
       phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
     return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
   }
@@ -493,7 +493,7 @@
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const nPh = (d.attachments || []).filter(isImg).length, n = (d.attachments || []).filter((x) => !isLpo(x)).length - nPh;
-    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
+    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project && !toSupplier(d, c) ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
       <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc((attnContacts(d, c).find((x) => x.phone) || {}).phone || c.phone || "")}" placeholder="+971 50 000 0000"></label>
@@ -743,16 +743,24 @@
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
   };
   // ---- a client's inquiry → inquiries to suppliers with the same items (no client name, no prices)
+  // subject for suppliers without the project / client part: "Enquiry for Boulders - Costa Brava Damac Lagoon" → "Enquiry for Boulders"
+  function supplierSubject(sub, project) {
+    sub = (sub || "").trim();
+    if (project) sub = sub.split(project).join(" ");
+    sub = sub.split(/\s+[-–—|:]\s+|\s+(?:for|at)\s+(?:the\s+)?project\b.*$/i)[0];
+    return sub.replace(/\s{2,}/g, " ").replace(/[\s,–—-]+$/, "").replace(/\s+(for|at|in|of|to)$/i, "").trim();
+  }
+  const toSupplier = (d, c) => d.doc_type === "inquiry" && /Supplier|Subcontractor/.test((c || {}).kind || "");
   window.askSuppliers = (srcId, mailId) => {
     const src = srcId ? getDoc(srcId) : null, m = mailId ? MSG[mailId] : null;
     const items = src ? src.items : P().extractFromMail(m);
-    const subject = src ? src.subject : m.subject.replace(/^(re|fw|fwd):\s*/i, "");
+    const subject = supplierSubject(src ? src.subject : m.subject.replace(/^(re|fw|fwd):\s*/i, ""), src && src.project);
     const sups = DB.companies.filter((c) => /Supplier|Subcontractor/.test(c.kind || "")).sort((a, b) => a.name.localeCompare(b.name));
     modal(`<h3>📨 Inquiry to suppliers</h3>
       <small class="muted">${items.length} item${items.length === 1 ? "" : "s"} are copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
       <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
-      <label>Project / location (optional – leave out anything that names the client)<input id="as_proj" value="${esc(src ? src.project || "" : "")}"></label>
+      <small class="muted">The project name is hidden from suppliers.</small>
       <p><b>Suppliers</b></p><div class="list" id="as_list">${sups.map((c) => `<label class="check"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}</small></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create inquiries</button></div>`);
@@ -763,7 +771,7 @@
       for (const cid of ids) {
         const sc = company(cid), ac = contactsOf(sc)[0];
         const d = { id: newId(), dept, doc_type: "inquiry", number: nextNumber(dept, "inquiry"), date: today(), due_date: addDays(3),
-          company_id: cid, attention: ac ? cLabel(ac) : "", project: $("#as_proj").value.trim(), subject: $("#as_sub").value.trim(), reference: "",
+          company_id: cid, attention: ac ? cLabel(ac) : "", project: "", subject: $("#as_sub").value.trim(), reference: "",
           status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: 0, profit_pct: 0, paid_amount: 0, notes: "",
           terms: defaultTerms(dept, "inquiry"), parent_id: src ? src.id : null, source_mail: m ? m.id : undefined,
           items: items.map((it) => ({ description: it.description || "", unit: it.unit || "", qty: +it.qty || 0, rate: 0, material: 0, labour: 0 })) };
