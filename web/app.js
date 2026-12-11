@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.7.6"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.7.7"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1189,7 +1189,8 @@ Tel: ${esc(st.phone)}</textarea></label>
       .sort((a, b) => a.name.localeCompare(b.name));
     return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
-        <button class="btn gold" onclick="go('#/company/new')">＋ New company</button></div>
+        <button class="btn gold" onclick="go('#/company/new')">＋ New company</button>
+        <label class="btn ghost">📇 Import contact card<input type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple hidden onchange="importVcf(this.files)"></label></div>
       <small class="muted">${list.length} companies</small>
       <div class="list grid-docs">${list.map((c) => {
         const n = DB.documents.filter((d) => d.company_id === c.id).length;
@@ -1198,6 +1199,60 @@ Tel: ${esc(st.phone)}</textarea></label>
           <div class="cnt"><b>${n}</b><small>docs</small></div></div>`;
       }).join("") || `<div class="card empty">🏢<br>The company registry is empty<br><small>Register your clients, suppliers and subcontractors</small></div>`}</div></div>`;
   }
+  // ---- contact cards (.vcf, e.g. shared from WhatsApp or the phone's contacts) → companies
+  function parseVcf(text) {
+    text = text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "").replace(/=\n/g, "");
+    return text.split(/BEGIN:VCARD/i).slice(1).map((blk) => {
+      const card = { tel: [], email: [] };
+      for (const line of blk.split("\n")) {
+        const i = line.indexOf(":"); if (i < 0) continue;
+        const head = line.slice(0, i), key = head.split(";")[0].replace(/^item\d+\./i, "").toUpperCase();
+        let val = line.slice(i + 1).trim();
+        if (/ENCODING=QUOTED-PRINTABLE/i.test(head)) { try { val = decodeURIComponent(val.replace(/=([0-9A-F]{2})/gi, "%$1")); } catch (e) {} }
+        val = val.replace(/\\([,;n])/g, (m, c) => c === "n" ? " " : c);
+        if (key === "TEL") card.tel.push(val); else if (key === "EMAIL") card.email.push(val);
+        else if (key === "ADR") card.adr = val.split(";").filter(Boolean).join(", ");
+        else if (key === "N") card.n = val.split(";").filter(Boolean).reverse().join(" ");
+        else card[key] = val;
+      }
+      return card;
+    }).filter((c) => c.FN || c.n || c.ORG || c.tel.length);
+  }
+  const hasAr = (t) => /[\u0600-\u06FF]/.test(t || "");
+  function companyFromCard(k) {
+    const fn = (k.FN || k.n || "").replace(/\s+/g, " ").trim(), biz = (k["X-WA-BIZ-NAME"] || "").trim(), org = (k.ORG || "").split(";")[0].trim();
+    const name = org || (!hasAr(fn) && fn) || biz || fn;
+    const person = biz || (fn && fn !== name && !hasAr(fn) ? fn : "");
+    const phone = k.tel[0] || "", email = k.email[0] || "";
+    return { name, name_ar: hasAr(fn) && fn !== name ? fn : hasAr(org) ? "" : "", phone, email, address: k.adr || "", person, title: k.TITLE || "" };
+  }
+  const digits = (p) => (p || "").replace(/\D/g, "").slice(-9);
+  window.importVcf = async (files) => {
+    const cards = [];
+    for (const f of [...(files || [])]) cards.push(...parseVcf(await f.text()));
+    if (!cards.length) return toast("No contact found in that file", true);
+    const list = cards.map(companyFromCard);
+    modal(`<h3>📇 Import ${list.length > 1 ? list.length + " contacts" : "contact"}</h3>
+      ${list.map((x, i) => `<div class="card" data-v="${i}"><div class="grid-f">
+        <label>Company name *<input data-f="name" value="${esc(x.name)}"></label><label>Arabic name<input data-f="name_ar" value="${esc(x.name_ar)}"></label>
+        <label>Contact person<input data-f="person" value="${esc(x.person)}"></label><label>Phone / WhatsApp<input data-f="phone" dir="ltr" value="${esc(x.phone)}"></label>
+        <label>Email<input data-f="email" dir="ltr" value="${esc(x.email)}"></label></div>
+        ${DB.companies.find((c) => x.phone && [c.phone, ...contactsOf(c).map((y) => y.phone)].some((p) => digits(p) && digits(p) === digits(x.phone))) ? '<small class="muted">⚠️ A company with this phone number is already registered.</small>' : ""}</div>`).join("")}
+      <label>Type<select id="v_kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === "Supplier" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="v_ok">💾 Save</button></div>`);
+    $("#v_ok").onclick = () => {
+      const kind = $("#v_kind").value, made = [];
+      for (const box of document.querySelectorAll("#modal-body [data-v]")) {
+        const x = {}; box.querySelectorAll("[data-f]").forEach((el) => (x[el.dataset.f] = el.value.trim()));
+        if (!x.name) return toast("Company name is required", true);
+        const c = { id: newId(), name: x.name, name_ar: x.name_ar, kind, phone: x.phone, email: x.email, address: list[+box.dataset.v].address, trn: "", notes: "",
+          contact_person: x.person, contacts: x.person ? [{ name: x.person, title: list[+box.dataset.v].title || "", email: x.email, phone: x.phone }] : [] };
+        DB.companies.push(c); made.push(c);
+      }
+      save(); closeModal(); toast(made.length > 1 ? `${made.length} companies saved ✓` : "Company saved ✓");
+      if (made.length === 1) go("#/company/" + made[0].id); else render();
+    };
+  };
   window.searchCo = (v) => { listSearch.companies = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   function companyScreen(id) {
     const c = id === "new" ? {} : company(id); if (!c) return notFound();
