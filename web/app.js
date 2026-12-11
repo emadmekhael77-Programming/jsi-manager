@@ -5,6 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
+  const APP_VERSION = "1.7.6"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1318,6 +1319,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="go('#/prices')">📒 Price list (${P().count()} items)</button>
         ${P().count() ? '<button class="btn danger-ghost" onclick="clearPrices()">🗑️ Clear price list</button>' : ""}
         <button class="btn ghost" onclick="loadDemo()">🧪 Load demo data</button></div>
+      <p class="muted center"><small>App version ${APP_VERSION}</small></p>
       <h3>Login</h3><div class="card tools">
         <button class="btn ghost" onclick="changeLogin()">🔑 Change username / password</button>
         <button class="btn danger-ghost" onclick="logout()">🚪 Log out</button></div>
@@ -1607,7 +1609,17 @@ Tel: ${esc(st.phone)}</textarea></label>
   window.addEventListener("hashchange", () => { if (loggedIn()) render(); else showLogin(); });
   if (loggedIn()) render(); else showLogin();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    // updates: check for a new version whenever the app comes back to the screen, and reload once it is installed
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+    }).catch(() => {});
+    let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadCtl) { hadCtl = true; return; }
+      if (reloaded || draft) return; reloaded = true; location.reload();
+    });
+  }
   window.addEventListener("resize", () => {});
   // preload PDF assets in the background so the first PDF is quick (and cached for offline use)
   setTimeout(() => { fetch("fonts/Amiri-Regular.ttf"); fetch("fonts/Amiri-Bold.ttf"); fetch("img/logo-pdf.jpg"); }, 1500);
