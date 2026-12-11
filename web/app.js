@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.7.8"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.7.9"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -94,6 +94,15 @@
         if (r.added) { d.terms = r.text; d._u = Date.now(); }
       }
       DB.docs_terms_v4 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
+    }
+    if (!DB.sup_inq_v1) { // supplier inquiries made before v1.7.8: drop the project name
+      for (const d of DB.documents) {
+        const c = DB.companies.find((x) => x.id === d.company_id);
+        if (d.doc_type !== "inquiry" || d.status !== "Draft" || !c || !/Supplier|Subcontractor/.test(c.kind || "")) continue;
+        const sub = supplierSubject(d.subject, d.project);
+        if (sub !== d.subject || d.project) { d.subject = sub; d.project = ""; d._u = Date.now(); }
+      }
+      DB.sup_inq_v1 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
     }
     DB.deleted = DB.deleted || { companies: {}, documents: {} };
     for (const kind of ["companies", "documents"]) for (const r of DB[kind]) if (!r._u) r._u = 1;
