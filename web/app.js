@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.3"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.4"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -224,9 +224,9 @@
   function modal(html) { $("#modal-body").innerHTML = html; $("#modal").classList.add("open"); }
   function closeModal() { $("#modal").classList.remove("open"); }
   window.closeModal = closeModal;
-  function confirmBox(msg, onYes) {
+  function confirmBox(msg, onYes, yesLabel) {
     modal(`<h3>Confirm</h3><p>${esc(msg)}</p><div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button>
-      <button class="btn danger" id="yes">Yes, delete</button></div>`);
+      <button class="btn ${yesLabel ? "gold" : "danger"}" id="yes">${esc(yesLabel || "Yes, delete")}</button></div>`);
     $("#yes").onclick = () => { closeModal(); onYes(); };
   }
   const go = (h) => { location.hash = h; };
@@ -1020,7 +1020,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
   };
 
-  const listSearch = { supply: "", contracting: "", companies: "", group: "" };
+  const listSearch = { supply: "", contracting: "", companies: "", group: "", kind: sessionStorage.getItem("jsi_co_kind") || "" };
   const groupsOf = () => [...new Set(DB.companies.map((c) => (c.group || "").trim()).filter(Boolean))].sort();
   const groupList = () => `<datalist id="grouplist">${groupsOf().map((g) => `<option value="${esc(g)}">`).join("")}</datalist>`;
   function deptScreen(dept, type) {
@@ -1433,16 +1433,23 @@ Tel: ${esc(st.phone)}</textarea></label>
   }
   function companiesScreen() {
     const q = listSearch.companies.toLowerCase();
-    const grp = listSearch.group, groups = groupsOf();
-    const list = DB.companies.filter((c) => !grp || (grp === "-" ? !c.group : c.group === grp)).filter((c) => !q || [c.name, c.group, c.name_ar, c.contact_person, c.phone, c.email, ...contactsOf(c).flatMap((x) => [x.name, x.email, x.title])].some((x) => (x || "").toLowerCase().includes(q)))
+    const CO_TABS = { "": ["🏢 All", () => true], client: ["👔 Clients", (c) => /Client/.test(c.kind || "Client")], supplier: ["🚚 Suppliers", (c) => /Supplier/.test(c.kind || "")], sub: ["🛠️ Subcontractors", (c) => c.kind === "Subcontractor"] };
+    const kt = CO_TABS[listSearch.kind] ? listSearch.kind : "", inTab = CO_TABS[kt][1];
+    const grp = listSearch.group, groups = groupsOf().filter((g) => DB.companies.some((c) => c.group === g && inTab(c)));
+    const norm = (n) => String(n || "").toLowerCase().replace(/\b(llc|l\.l\.c|fze|fzc|fzco|est|co|company|trading)\b|[^a-z0-9\u0600-\u06FF]/g, "");
+    const dupMap = {}; DB.companies.forEach((c) => { const k = norm(c.name); if (k) (dupMap[k] = dupMap[k] || []).push(c); });
+    const dups = Object.values(dupMap).filter((x) => x.length > 1);
+    const list = DB.companies.filter(inTab).filter((c) => !grp || (grp === "-" ? !c.group : c.group === grp)).filter((c) => !q || [c.name, c.group, c.name_ar, c.contact_person, c.phone, c.email, ...contactsOf(c).flatMap((x) => [x.name, x.email, x.title])].some((x) => (x || "").toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name));
     return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
         <button class="btn gold" onclick="go('#/company/new')">＋ New company</button>
         <label class="btn ghost">📊 Import Excel list<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importCompaniesXlsx(this.files[0])"></label>
         <label class="btn ghost">📇 Import contact card<input type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple hidden onchange="importVcf(this.files)"></label></div>
+      <div class="seg seg4">${Object.entries(CO_TABS).map(([k, [lab, f]]) => `<button class="${k === kt ? "on" : ""}" onclick="coKind('${k}')">${lab} <small>(${DB.companies.filter(f).length})</small></button>`).join("")}</div>
+      ${dups.filter((g) => g.some(inTab)).map((g) => `<div class="card warn-note row nomb"><span class="grow">⚠️ <b>${esc(g[0].name)}</b> is registered ${g.length} times</span><button class="btn gold sm" onclick="mergeCompanies('${g.map((c) => c.id).join(",")}')">🔗 Merge into one</button></div>`).join("")}
       ${groups.length ? `<div class="chips"><button class="pchip ${!grp ? "on" : ""}" onclick="coGroup('')">All</button>${groups.map((g) =>
-        `<button class="pchip ${grp === g ? "on" : ""}" onclick="coGroup(this.dataset.g)" data-g="${esc(g)}">📁 ${esc(g)} (${DB.companies.filter((c) => c.group === g).length})</button>`).join("")}
+        `<button class="pchip ${grp === g ? "on" : ""}" onclick="coGroup(this.dataset.g)" data-g="${esc(g)}">📁 ${esc(g)} (${DB.companies.filter((c) => c.group === g && inTab(c)).length})</button>`).join("")}
         <button class="pchip ${grp === "-" ? "on" : ""}" onclick="coGroup('-')">No group</button></div>` : ""}
       <small class="muted">${list.length} companies</small>
       <div class="list grid-docs">${list.map((c) => {
@@ -1568,6 +1575,22 @@ Tel: ${esc(st.phone)}</textarea></label>
     };
   };
   window.coGroup = (g) => { listSearch.group = g; render(); };
+  window.coKind = (k) => { listSearch.kind = k; listSearch.group = ""; sessionStorage.setItem("jsi_co_kind", k); render(); };
+  // duplicates: keep the one with most documents, move all documents and contacts to it, fill its empty fields
+  window.mergeCompanies = (ids) => {
+    const list = String(ids).split(",").map((x) => company(+x)).filter(Boolean);
+    const docsOf = (c) => DB.documents.filter((d) => d.company_id === c.id).length;
+    list.sort((a, b) => docsOf(b) - docsOf(a)); const keep = list[0], rest = list.slice(1);
+    confirmBox(`Merge ${list.length} entries of "${keep.name}" into one? All ${list.reduce((s, c) => s + docsOf(c), 0)} documents and all contacts are kept.`, () => {
+      for (const o of rest) {
+        DB.documents.forEach((d) => { if (d.company_id === o.id) d.company_id = keep.id; });
+        keep.contacts = mergeContacts(contactsOf(keep).map((x) => Object.assign({}, x)), contactsOf(o));
+        for (const [k, v] of Object.entries(o)) if (!["id", "_u", "contacts"].includes(k) && v && !keep[k]) keep[k] = v;
+        if (keep.kind !== o.kind && o.kind && /Client/.test(keep.kind + o.kind) && /Supplier/.test(keep.kind + o.kind)) keep.kind = "Client & Supplier";
+      }
+      DB.companies = DB.companies.filter((c) => !rest.includes(c)); save(); render(); toast("Merged ✓");
+    }, "Yes, merge");
+  };
   window.searchCo = (v) => { listSearch.companies = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   function companyScreen(id) {
     const c = id === "new" ? {} : company(id); if (!c) return notFound();
