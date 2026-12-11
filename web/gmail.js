@@ -76,7 +76,9 @@
   function attachmentsOf(part, out) {
     out = out || [];
     if (!part) return out;
-    if (part.filename && part.body && part.body.attachmentId) out.push({ name: part.filename, id: part.body.attachmentId, mime: part.mimeType, size: part.body.size });
+    const ph = (n) => ((part.headers || []).find((h) => h.name.toLowerCase() === n) || {}).value || "";
+    const inlineImg = /^image\//.test(part.mimeType || "") && ph("content-id") && !/^attachment/i.test(ph("content-disposition"));
+    if (part.filename && part.body && part.body.attachmentId && !inlineImg) out.push({ name: part.filename, id: part.body.attachmentId, mime: part.mimeType, size: part.body.size });
     (part.parts || []).forEach((p) => attachmentsOf(p, out));
     return out;
   }
@@ -95,9 +97,9 @@
   }
   async function getMessage(clientId, id) {
     const m = await api(clientId, `/messages/${id}?format=full`);
-    return { id: m.id, threadId: m.threadId, from: parseFrom(hdr(m, "From")), fromRaw: hdr(m, "From"), to: hdr(m, "To"), subject: hdr(m, "Subject"),
+    return { id: m.id, threadId: m.threadId, from: parseFrom(hdr(m, "From")), fromRaw: hdr(m, "From"), to: hdr(m, "To"), cc: hdr(m, "Cc"), subject: hdr(m, "Subject"),
       messageId: hdr(m, "Message-ID") || hdr(m, "Message-Id"), references: hdr(m, "References"), date: new Date(+m.internalDate),
-      body: bodyOf(m.payload), bodyHtml: htmlBodyOf(m.payload), attachments: attachmentsOf(m.payload) };
+      body: bodyOf(m.payload), bodyHtml: htmlBodyOf(m.payload), html: findPart(m.payload, "text/html"), attachments: attachmentsOf(m.payload) };
   }
   async function getAttachment(clientId, msgId, att) {
     const r = await api(clientId, `/messages/${msgId}/attachments/${att.id}`);

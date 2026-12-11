@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.1"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.2"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -795,6 +795,12 @@
     MAIL.loading = false; if (location.hash.startsWith("#/inbox")) render();
   };
   const MSG = {};
+  // received/sent HTML shown in a sandboxed frame (no scripts); our own inline logo is shown from the app, other inline images hidden
+  function mailHtmlDoc(html) {
+    const logo = new URL("img/logo-mail.png", location.href).href;
+    return '<base target="_blank"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}</style>' +
+      String(html).replace(/<script[\s\S]*?<\/script>/gi, "").replace(/cid:jsilogo/g, logo).replace(/<img[^>]*src=["']?cid:[^>]*>/gi, "");
+  }
   function mailScreen(id) {
     const m = MSG[id];
     if (!m) {
@@ -805,8 +811,11 @@
     const linked = DB.documents.filter((d) => d.mail && d.mail.threadId === m.threadId);
     return `<div class="pad narrow">
       <div class="card"><small class="muted">From</small><div><b>${esc(m.from.name)}</b> ${ltr("<" + m.from.email + ">")}</div>
+        ${m.to ? `<div class="mailhdr"><small class="muted">To</small> <span dir="ltr">${esc(m.to)}</span></div>` : ""}
+        ${m.cc ? `<div class="mailhdr"><small class="muted">CC</small> <span dir="ltr">${esc(m.cc)}</span></div>` : ""}
         <small class="muted">${ltr(m.date.toLocaleString("en-GB"))}</small><h3>${esc(m.subject)}</h3>
-        <div class="mailbody" dir="auto">${esc(m.body).replace(/\n/g, "<br>")}</div>
+        ${m.html ? `<iframe class="mailframe" sandbox="allow-same-origin allow-popups" srcdoc="${esc(mailHtmlDoc(m.html))}" onload="this.style.height=(this.contentDocument.documentElement.scrollHeight+8)+'px'"></iframe>`
+          : `<div class="mailbody" dir="auto">${esc(m.body).replace(/\n/g, "<br>")}</div>`}
         ${m.attachments.length ? `<div class="wrap">${m.attachments.map((a, i) => `<button class="btn ghost" onclick="openAtt('${id}',${i})">📎 ${esc(a.name)}</button>`).join("")}</div>` : ""}</div>
       <div class="card">${known ? `<div class="row nomb"><span class="grow">🏢 Registered company: <b>${esc(known.name)}</b></span>${contactsOf(known).some((x) => (x.email || "").toLowerCase() === m.from.email.toLowerCase()) ? "" : `<button class="btn ghost" onclick="contactFromMail('${id}')">＋ Add ${esc(m.from.name || m.from.email)} to contacts</button>`}</div>` : `<div class="row nomb"><span class="grow">Sender is not in the company registry</span><button class="btn gold" onclick="companyFromMail('${id}')">＋ Register company</button></div>`}</div>
       <div class="actions">
