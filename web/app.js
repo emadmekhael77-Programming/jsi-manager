@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.2"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.3"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1039,27 +1039,59 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
         <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${type === "inquiry" ? INQ_DIR[dir].short : TYPE_AR[type]}</button></div>
       ${type === "inquiry" ? `<div class="seg">${["in", "out"].map((x) => `<button class="${x === dir ? "on" : ""}" onclick="setInqDir('${x}')">${INQ_DIR[x].tab} <small>(${inqCount(x)})</small><br><small>${INQ_DIR[x].sub}</small></button>`).join("")}</div>` : ""}
-      ${type === "inquiry" && dir === "out" && docs.some((d) => d.status === "Draft") ? `<div class="row end"><button class="btn navy" onclick="sendAllDrafts('${dept}')">✉️ Send all draft RFQs (${docs.filter((d) => d.status === "Draft").length})</button></div>` : ""}
+      ${type === "inquiry" && dir === "out" && docs.some((d) => d.status === "Draft") ? `<div class="row end"><button class="btn ghost" onclick="checkSentMail()">🔄 Check Gmail Sent</button><button class="btn navy" onclick="sendAllDrafts('${dept}')">✉️ Send all draft RFQs (${docs.filter((d) => d.status === "Draft").length})</button></div>` : ""}
       <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
       <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
   }
+  // Draft documents whose number is in the subject of a mail in Gmail "Sent" become Sent (with that mail's date)
+  let lastSentCheck = 0;
+  async function syncSentStatus(force) {
+    if (!window.JSIGmail || !JSIGmail.isConnected() || (!force && Date.now() - lastSentCheck < 120000)) return 0;
+    const drafts = DB.documents.filter((d) => d.status === "Draft" && d.doc_type !== "estimation" && d.number);
+    if (!drafts.length) return 0;
+    lastSentCheck = Date.now();
+    const list = await JSIGmail.listInbox(DB.settings.google_client_id, "in:sent newer_than:60d", 100);
+    let n = 0;
+    for (const d of drafts) {
+      const re = new RegExp("(^|[^\\w-])" + d.number.replace(/[-]/g, "\\-") + "($|[^\\w-])");
+      const m = list.filter((x) => re.test(x.subject || "")).sort((a, b) => a.date - b.date)[0];
+      if (m) { d.status = d.doc_type === "invoice" ? "Issued" : "Sent"; d.sent_at = m.date.toISOString().slice(0, 10); n++; }
+    }
+    if (n) { save(); render(); }
+    return n;
+  }
+  window.checkSentMail = async () => {
+    if (!JSIGmail.isConnected()) { try { await JSIGmail.getToken(DB.settings.google_client_id, true); } catch (e) { return toast("Connect Gmail first: " + e.message, true); } }
+    toast("Checking Gmail Sent…");
+    try { const n = await syncSentStatus(true); toast(n ? `${n} document${n > 1 ? "s" : ""} found in Sent mail → marked Sent ✓` : "No unsent drafts found in Sent mail"); }
+    catch (e) { toast("Could not check: " + e.message, true); }
+  };
   // email every Draft supplier RFQ of the department to its supplier, after a confirmation list
-  window.sendAllDrafts = (dept) => {
+  window.sendAllDrafts = async (dept) => {
     const st = DB.settings;
+    try { if (await syncSentStatus(true)) toast("Some RFQs were already in Sent mail – marked Sent, they won't be sent again"); } catch (e) {}
     const drafts = DB.documents.filter((d) => d.dept === dept && d.doc_type === "inquiry" && inqDir(d) === "out" && d.status === "Draft").sort((a, b) => a.id - b.id);
     if (!st.google_client_id) return toast("Connect Gmail first (Settings > Email)", true);
     const rows = drafts.map((d) => { const c = company(d.company_id), r = recipients(d, c || {}); return { d, c, r }; });
     modal(`<h3>✉️ Send ${drafts.length} draft RFQ${drafts.length > 1 ? "s" : ""}</h3>
       <small class="muted">Each RFQ goes to its own supplier from ${esc(st.mail_from)}, with its PDF and files. Untick any you don't want to send.</small>
-      <div class="list">${rows.map(({ d, c, r }, i) => `<label class="item check"><input type="checkbox" data-i="${i}" ${r.to ? "checked" : "disabled"}>
+      <div class="list">${rows.map(({ d, c, r }, i) => `<label class="item check"><input type="checkbox" data-i="${i}" ${r.to ? "checked" : ""}>
         <div class="grow"><b>${esc((c && c.name) || "No supplier")}</b> <small class="muted">${ltr(d.number)}</small><br>
         <small dir="ltr">${r.to ? esc(r.to) + (r.cc ? " • CC " + esc(r.cc) : "") : "⚠️ no email – open the RFQ to add one"}</small></div></label>`).join("")}</div>
-      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn gold" id="sad_go">✉️ Send now</button></div>`);
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn ghost" id="sad_mark">✔️ Mark ticked as Sent (no email)</button><button class="btn gold" id="sad_go">✉️ Send now</button></div>`);
+    if (!drafts.length) { closeModal(); return toast("No draft RFQs left"); }
+    $("#sad_mark").onclick = () => {
+      const pick = [...document.querySelectorAll("#modal-body input[data-i]:checked")].map((x) => rows[+x.dataset.i]);
+      if (!pick.length) return toast("Nothing selected", true);
+      pick.forEach(({ d }) => { d.status = "Sent"; d.sent_at = d.sent_at || today(); }); save(); closeModal(); render();
+      toast(`${pick.length} RFQ${pick.length > 1 ? "s" : ""} marked Sent`);
+    };
     $("#sad_go").onclick = async () => {
       const pick = [...document.querySelectorAll("#modal-body input[data-i]:checked")].map((x) => rows[+x.dataset.i]);
       if (!pick.length) return toast("Nothing selected", true);
       closeModal(); let ok = 0;
       for (const { d, c, r } of pick) {
+        if (!r.to) continue;
         const subject = `Request for Quotation ${d.number} – ${st.brand}`;
         if (await sendDocsViaGmail({ to: r.to, cc: r.cc, subject, body: fillTemplate(st.mail_body || "", d, c || {}), docIds: [d.id] })) ok++;
       }
@@ -1748,7 +1780,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/");
     let html, title = "", sub = false;
     switch (parts[0]) {
-      case "dept": html = deptScreen(parts[1], parts[2]); break;
+      case "dept": html = deptScreen(parts[1], parts[2]); setTimeout(() => syncSentStatus().catch(() => {}), 600); break;
       case "doc": html = detailScreen(+parts[1]); sub = true; { const d = getDoc(+parts[1]); title = d ? `${TYPE_AR[d.doc_type]} ${d.number}` : ""; } break;
       case "edit": html = editorScreen(+parts[1]); sub = true; title = "Edit " + (draft ? TYPE_AR[draft.doc_type] : ""); break;
       case "new": html = editorScreen(null, parts[1], parts[2]); sub = true; title = "New " + TYPE_AR[parts[2]]; break;
