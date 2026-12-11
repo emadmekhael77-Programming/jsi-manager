@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.2"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.3"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -766,14 +766,17 @@
     const subject = supplierSubject(src ? src.subject : m.subject.replace(/^(re|fw|fwd):\s*/i, ""), src && src.project);
     const sups = DB.companies.filter((c) => /Supplier|Subcontractor/.test(c.kind || "")).sort((a, b) => a.name.localeCompare(b.name));
     modal(`<h3>📨 Inquiry to suppliers</h3>
-      <small class="muted">${items.length} item${items.length === 1 ? "" : "s"} are copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
+      <small class="muted">${items.length} item${items.length === 1 ? " is" : "s are"} copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
       <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
       <label>Delivery to (optional – supplier prices include delivery)<input id="as_del" value="${esc(src && src.delivery_to || "")}" placeholder="e.g. project site, DAMAC Lagoons, Dubai"></label>
       <small class="muted">The project name is hidden from suppliers.</small>
-      <p><b>Suppliers</b></p><div class="list" id="as_list">${sups.map((c) => `<label class="check"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}</small></label>`).join("") ||
+      <p><b>Suppliers</b></p>${sups.length > 5 ? `<input class="search" id="as_q" placeholder="🔍 Filter (name / material, e.g. gravel)">` : ""}
+      <div class="list" id="as_list">${sups.map((c) => `<label class="check" data-q="${esc([c.name, c.notes, c.address].join(" ").toLowerCase())}"><input type="checkbox" value="${c.id}"><span class="grow" style="display:block"><b>${esc(c.name)}</b><br><small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}${/Supplies: /.test(c.notes || "") ? "<br>" + esc((c.notes.match(/Supplies: (.*)/) || [])[1].slice(0, 110)) : ""}</small></span></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create inquiries</button></div>`);
+    if ($("#as_q")) $("#as_q").oninput = (e) => { const q = e.target.value.toLowerCase().trim();
+      document.querySelectorAll("#as_list [data-q]").forEach((l) => { l.hidden = !!q && !q.split(/\s+/).every((w) => l.dataset.q.includes(w)) && !l.querySelector("input").checked; }); };
     $("#as_ok").onclick = () => {
       const ids = [...document.querySelectorAll("#as_list input:checked")].map((x) => +x.value);
       if (!ids.length) return toast("Select at least one supplier", true);
@@ -1242,6 +1245,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
         <button class="btn gold" onclick="go('#/company/new')">＋ New company</button>
+        <label class="btn ghost">📊 Import Excel list<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importCompaniesXlsx(this.files[0])"></label>
         <label class="btn ghost">📇 Import contact card<input type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple hidden onchange="importVcf(this.files)"></label></div>
       <small class="muted">${list.length} companies</small>
       <div class="list grid-docs">${list.map((c) => {
@@ -1303,6 +1307,63 @@ Tel: ${esc(st.phone)}</textarea></label>
       }
       save(); closeModal(); toast(made.length > 1 ? `${made.length} companies saved ✓` : "Company saved ✓");
       if (made.length === 1) go("#/company/" + made[0].id); else render();
+    };
+  };
+  // ---- companies from an Excel / CSV list (e.g. a supplier directory)
+  async function readCompanySheet(file) {
+    if (!window.XLSX) throw new Error("Excel reader not loaded, check the connection and try again");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const col = (hdr, re) => hdr.findIndex((h) => re.test(String(h || "").trim()));
+    for (const name of wb.SheetNames) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: "" });
+      for (let h = 0; h < Math.min(rows.length, 15); h++) {
+        const hdr = rows[h], iName = col(hdr, /^(supplier|company|company name|supplier name|name|client|subcontractor)( name)?$/i);
+        if (iName < 0) continue;
+        const iPh = col(hdr, /phone|mobile|tel|contact (no|number)/i), iEm = col(hdr, /e-?mail/i);
+        if (iPh < 0 && iEm < 0) continue;
+        const C = { person: col(hdr, /contact (person|name)|^contact$|attention/i), cat: col(hdr, /category|trade/i), mat: col(hdr, /material|product|item|service/i),
+          loc: col(hdr, /location|address|area/i), del: col(hdr, /delivery|coverage/i), web: col(hdr, /website|web|url/i), type: col(hdr, /^type$|^kind$/i), trn: col(hdr, /trn|vat/i) };
+        const out = [];
+        for (const r of rows.slice(h + 1)) {
+          const nm = String(r[iName] || "").trim(); if (!nm) continue;
+          const phones = String(iPh >= 0 ? r[iPh] : "").split(/[;\/,\n]+/).map((x) => x.trim()).filter(Boolean)
+            .sort((a, b) => /^(\+?971[\s-]*5|05)/.test(b) - /^(\+?971[\s-]*5|05)/.test(a)); // mobile first (WhatsApp)
+          const emails = String(iEm >= 0 ? r[iEm] : "").split(/[;,\s]+/).filter((x) => x.includes("@"));
+          const g = (i) => (i >= 0 ? String(r[i] || "").trim() : "");
+          out.push({ name: nm, phone: phones[0] || "", phones, email: emails[0] || "", person: g(C.person), address: g(C.loc), trn: g(C.trn), kind: g(C.type),
+            notes: [g(C.cat) && "Category: " + g(C.cat), g(C.mat) && "Supplies: " + g(C.mat), g(C.del) && "Delivery: " + g(C.del),
+              phones.length > 1 && "Other numbers: " + phones.slice(1).join(", "), emails.length > 1 && "Other emails: " + emails.slice(1).join(", "), g(C.web) && "Web: " + g(C.web)].filter(Boolean).join("\n") });
+        }
+        if (out.length) return out;
+      }
+    }
+    return [];
+  }
+  window.importCompaniesXlsx = async (file) => {
+    if (!file) return;
+    let list; try { list = await readCompanySheet(file); } catch (e) { return toast(e.message, true); }
+    if (!list.length) return toast("No company list found. The sheet needs a Supplier / Company column and a Phone or Email column.", true);
+    const known = (x) => DB.companies.find((c) => c.name.trim().toLowerCase() === x.name.toLowerCase());
+    modal(`<h3>📊 Import ${list.length} companies</h3>
+      <div class="list">${list.map((x) => `<div class="item"><div class="grow"><b>${esc(x.name)}</b>${known(x) ? ' <small class="muted">(already registered – empty fields will be filled)</small>' : ""}<br>
+        <small class="muted">${esc([x.phone, x.email, x.address].filter(Boolean).join(" • "))}</small></div></div>`).join("")}</div>
+      <label>Type<select id="xi_kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === "Supplier" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="xi_ok">Import</button></div>`);
+    $("#xi_ok").onclick = () => {
+      const kind = $("#xi_kind").value; let added = 0, updated = 0;
+      for (const x of list) {
+        const k = KINDS[x.kind] ? x.kind : kind, old = known(x);
+        const contacts = x.person ? [{ name: x.person, title: "", email: x.email, phone: x.phone }] : [];
+        if (old) {
+          for (const f of ["phone", "email", "address", "trn", "notes"]) if (!old[f] && x[f]) old[f] = x[f];
+          if (contacts.length) old.contacts = mergeContacts(contactsOf(old).map((y) => ({ ...y })), contacts);
+          updated++;
+        } else {
+          DB.companies.push({ id: newId(), name: x.name, name_ar: "", kind: k, contact_person: x.person, phone: x.phone, email: x.email, address: x.address, trn: x.trn, notes: x.notes, contacts });
+          added++;
+        }
+      }
+      save(); closeModal(); render(); toast(`${added} added${updated ? `, ${updated} updated` : ""} ✓`);
     };
   };
   window.searchCo = (v) => { listSearch.companies = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
