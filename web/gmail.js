@@ -111,14 +111,31 @@
     for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
     return btoa(s);
   }
-  async function send(clientId, { from, to, cc, subject, body, attachments, threadId, inReplyTo, references }) {
-    const boundary = "jsi_" + Math.random().toString(36).slice(2);
+  let logoPart = null;
+  async function logoB64() {
+    if (logoPart !== null) return logoPart;
+    try { logoPart = bufTo64(await (await fetch("img/logo-mail.png")).arrayBuffer()); } catch (e) { logoPart = ""; }
+    return logoPart;
+  }
+  async function send(clientId, { from, to, cc, subject, body, html, attachments, threadId, inReplyTo, references }) {
+    const boundary = "jsi_" + Math.random().toString(36).slice(2), alt = "jsi_alt_" + Math.random().toString(36).slice(2), rel = "jsi_rel_" + Math.random().toString(36).slice(2);
+    if (!html && window.JSIMailHtml) html = window.JSIMailHtml(body);
     const lines = [`From: ${from}`, `To: ${to}`];
     if (cc) lines.push(`Cc: ${cc}`);
     lines.push(`Subject: ${encHeader(subject)}`, "MIME-Version: 1.0");
     if (inReplyTo) { lines.push(`In-Reply-To: ${inReplyTo}`, `References: ${(references ? references + " " : "") + inReplyTo}`); }
-    lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`, "", `--${boundary}`,
-      "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc64(body).replace(/(.{76})/g, "$1\r\n"));
+    lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`, "", `--${boundary}`);
+    const plain = ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc64(body).replace(/(.{76})/g, "$1\r\n")];
+    if (html) { // HTML message with a plain-text alternative; the logo travels inline (cid:jsilogo)
+      const logo = html.includes("cid:jsilogo") ? await logoB64() : "";
+      lines.push(`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}`, ...plain, `--${alt}`);
+      const htmlPart = ["Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", enc64(logo ? html : html.replace(/<img[^>]*cid:jsilogo[^>]*>/g, "")).replace(/(.{76})/g, "$1\r\n")];
+      if (logo) lines.push(`Content-Type: multipart/related; boundary="${rel}"`, "", `--${rel}`, ...htmlPart, `--${rel}`,
+        "Content-Type: image/png; name=\"jsi-logo.png\"", "Content-Transfer-Encoding: base64", "Content-ID: <jsilogo>", "Content-Disposition: inline; filename=\"jsi-logo.png\"", "",
+        logo.replace(/(.{76})/g, "$1\r\n"), `--${rel}--`);
+      else lines.push(...htmlPart);
+      lines.push(`--${alt}--`);
+    } else lines.push(...plain);
     for (const a of attachments || []) {
       const data = bufTo64(await a.blob.arrayBuffer()).replace(/(.{76})/g, "$1\r\n");
       lines.push(`--${boundary}`, `Content-Type: ${a.blob.type || "application/pdf"}; name="${a.name}"`, "Content-Transfer-Encoding: base64",

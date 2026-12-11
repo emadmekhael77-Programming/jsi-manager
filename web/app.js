@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.6"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.7"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -94,6 +94,10 @@
         if (r.added) { d.terms = r.text; d._u = Date.now(); }
       }
       DB.docs_terms_v4 = 1; setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
+    }
+    if (!DB.settings.sender_v1) { // the user's rule: Mary Zaky (Marketing and Operations Manager) signs emails, RFQs and WhatsApp messages
+      if (!DB.settings.contact2_name) { DB.settings.contact2_name = "Mary Zaky"; DB.settings.contact2_title = DB.settings.contact2_title || "Marketing and Operations Manager"; }
+      DB.settings.sender_v1 = 1; DB.settings_u = Date.now(); setTimeout(() => { localStorage.setItem(KEY, JSON.stringify(DB)); if (window.JSISyncSoon) window.JSISyncSoon(); }, 0);
     }
     if (!DB.sup_inq_v1) { // supplier inquiries made before v1.7.8: drop the project name
       for (const d of DB.documents) {
@@ -438,6 +442,35 @@
       phone: st.phone || "", email: st.mail_from || st.email || "", web: st.web || "", company: (c && c.name) || "", marketing: contact2Line(st) };
     return withContact2(tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m)), tpl);
   }
+  // ---- branded HTML version of every email (the plain text stays as the alternative part)
+  window.JSIMailHtml = (text) => {
+    const st = DB.settings, NAVY = "#181A33", GOLD = "#C49A52";
+    const e = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const link = (s) => e(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#2F6FD6">$1</a>');
+    const cut = text.search(/^\s*(best regards|kind regards|regards|thanks(?: and| &) regards|sincerely)[,.]?\s*$/im);
+    const main = cut >= 0 ? text.slice(0, cut) : text, closing = cut >= 0 ? (text.slice(cut).match(/^\s*([^\n]+)/) || [, "Best regards,"])[1].trim() : "Best regards,";
+    const paras = main.trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${link(p).replace(/\n/g, "<br>")}</p>`).join("");
+    const who = st.contact2_name ? [st.contact2_name, st.contact2_title, st.contact2_phone && "Mob: " + st.contact2_phone, st.contact2_email] : [st.signatory];
+    const sig = `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:6px"><tr>
+      <td style="padding:0 14px 0 0;vertical-align:top"><img src="cid:jsilogo" width="64" height="64" alt="JSI" style="display:block;border-radius:8px"></td>
+      <td style="border-left:3px solid ${GOLD};padding:0 0 0 14px;vertical-align:top;font-size:13px;line-height:1.5;color:#333">
+        <div style="font-size:15px;font-weight:bold;color:${NAVY}">${e(who[0])}</div>
+        ${who.slice(1).filter(Boolean).map((x) => `<div>${e(x)}</div>`).join("")}
+        <div style="margin-top:6px;font-weight:bold;color:${GOLD}">${e(st.brand)}</div>
+        <div style="font-size:11px;color:#777">${e(st.legal_name)}</div>
+        <div>Tel: ${e(st.phone)} &nbsp;|&nbsp; <a href="mailto:${e(st.mail_from || st.email)}" style="color:${NAVY}">${e(st.mail_from || st.email)}</a></div>
+        ${st.web ? `<div><a href="https://${e(String(st.web).replace(/^https?:\/\//, ""))}" style="color:${NAVY}">${e(st.web)}</a></div>` : ""}
+        <div style="font-size:11px;color:#777">${e(st.address)}</div></td></tr></table>`;
+    return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f2ee">
+      <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f2ee;padding:18px 0"><tr><td align="center">
+      <table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:10px;overflow:hidden;font-family:Arial,Helvetica,sans-serif">
+        <tr><td style="background:${NAVY};padding:16px 24px;color:${GOLD};font-size:18px;font-weight:bold;letter-spacing:.5px">${e(st.brand).toUpperCase()}
+          <div style="color:#d9d4c7;font-size:11px;font-weight:normal;letter-spacing:0">${e(st.tagline || "Interior Design • Fit-Out • Building Materials Supply")}</div></td></tr>
+        <tr><td style="height:3px;background:${GOLD}"></td></tr>
+        <tr><td style="padding:24px;font-size:14px;line-height:1.6;color:#222">${paras}<p style="margin:18px 0 6px">${e(closing)}</p>${sig}</td></tr>
+        <tr><td style="background:${NAVY};color:#bdb8ab;font-size:10px;padding:10px 24px">${e(st.legal_name)} • Trade Licence ${e(st.license_no)} • Dubai, U.A.E.</td></tr>
+      </table></td></tr></table></body></html>`;
+  };
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   window.emailDoc = function (id) {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;

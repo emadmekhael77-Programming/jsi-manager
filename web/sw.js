@@ -1,9 +1,9 @@
 // Offline cache for JSI Manager. Bump VERSION on every release.
-const VERSION = "jsi-v1.8.6";
+const VERSION = "jsi-v1.8.7";
 const FILES = ["./", "index.html", "styles.css", "app.js", "pdf.js", "gmail.js", "prices.js", "vendor/xlsx.full.min.js", "manifest.webmanifest",
   "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js",
   "fonts/Tajawal-Regular.ttf", "fonts/Tajawal-Bold.ttf", "fonts/Amiri-Regular.ttf", "fonts/Amiri-Bold.ttf",
-  "img/logo.png", "img/logo-pdf.jpg", "img/icon-192.png", "img/icon-512.png", "img/apple-touch-icon.png", "docs/JSI-Company-Profile.pdf", "docs/JSI-Project-References.pdf"];
+  "img/logo.png", "img/logo-mail.png", "img/logo-pdf.jpg", "img/icon-192.png", "img/icon-512.png", "img/apple-touch-icon.png", "docs/JSI-Company-Profile.pdf", "docs/JSI-Project-References.pdf"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))));
