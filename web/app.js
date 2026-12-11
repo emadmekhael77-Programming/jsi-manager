@@ -530,16 +530,23 @@
   };
 
   // ------------------------------------------------------------------ company profile (WhatsApp / email)
-  const PROFILE_FILE = "docs/JSI-Company-Profile.pdf", PROFILE_NAME = "JSI-Design-Fit-and-Supply-Company-Profile.pdf";
-  const profileUrl = () => new URL(PROFILE_FILE, location.href).href;
-  let profileBlob = null;
+  // documents that can be sent from the "Send Company Profile" window
+  const SHARE_DOCS = {
+    profile: { file: "docs/JSI-Company-Profile.pdf", name: "JSI-Design-Fit-and-Supply-Company-Profile.pdf", label: "Company profile", subject: "Company Profile" },
+    refs: { file: "docs/JSI-Project-References.pdf", name: "JSI-Design-Fit-and-Supply-Project-References.pdf", label: "Company & project references", subject: "Company & Project References" },
+  };
+  let curDoc = "profile";
+  const doc = () => SHARE_DOCS[curDoc];
+  const profileUrl = () => new URL(doc().file, location.href).href;
+  const docBlobs = {};
   async function getProfile() {
-    if (!profileBlob) {
-      const r = await fetch(PROFILE_FILE);
-      if (!r.ok) throw new Error("Company profile file not found");
-      profileBlob = await r.blob();
+    const d = doc();
+    if (!docBlobs[curDoc]) {
+      const r = await fetch(d.file);
+      if (!r.ok) throw new Error(d.label + " file not found");
+      docBlobs[curDoc] = await r.blob();
     }
-    return new File([profileBlob], PROFILE_NAME, { type: "application/pdf" });
+    return new File([docBlobs[curDoc]], d.name, { type: "application/pdf" });
   }
   function waNumber(phone) {
     let n = (phone || "").replace(/[^\d+]/g, "");
@@ -556,7 +563,9 @@
   window.sendProfile = function (cid) {
     const st = DB.settings;
     const cos = [...DB.companies].sort((a, b) => a.name.localeCompare(b.name));
+    curDoc = "profile";
     modal(`<h3>📘 Send Company Profile</h3>
+      <label>Document<select id="p_doc"><option value="profile">📘 Full company profile</option><option value="refs">📋 Company &amp; project references (1 page)</option></select></label>
       <label>Company (optional)<select id="p_co"><option value="">— None —</option>${cos.map((c) => `<option value="${c.id}" ${+cid === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
       <div class="grid-f"><label>WhatsApp number<input id="p_ph" type="tel" dir="ltr" placeholder="+971 50 000 0000"></label>
       <label>Email<input id="p_to" type="email" dir="ltr" placeholder="name@company.com"></label></div>
@@ -572,9 +581,13 @@
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
     const fill = () => {
       const c = company($("#p_co").value) || {};
-      $("#p_ph").value = c.phone || ""; $("#p_to").value = c.email || ""; $("#p_body").value = profileText(c);
+      $("#p_ph").value = c.phone || ""; $("#p_to").value = c.email || "";
+      let body = profileText(c);
+      if (curDoc === "refs") body = body.replace(/our company profile/i, "our company and project references");
+      $("#p_body").value = body; $("#p_sub").value = doc().subject + " – " + st.brand;
     };
     fill(); $("#p_co").onchange = fill;
+    $("#p_doc").onchange = () => { curDoc = $("#p_doc").value; fill(); };
     const cur = () => company($("#p_co").value);
     const remember = (k, v) => { const c = cur(); if (c && v && !c[k]) { c[k] = v; save(); } };
     const note = (how) => { const c = cur(); if (c) { c.notes = ((c.notes || "") + `\n[${today()}] Company profile sent by ${how}`).trim(); save(); } };
@@ -592,7 +605,7 @@
     $("#p_wa_link").onclick = () => {
       const ph = waNumber($("#p_ph").value);
       remember("phone", $("#p_ph").value.trim());
-      const text = $("#p_body").value + "\n\nCompany profile (PDF): " + profileUrl();
+      const text = $("#p_body").value + "\n\n" + doc().label + " (PDF): " + profileUrl();
       const url = (ph ? `https://wa.me/${ph}` : "https://wa.me/") + "?text=" + encodeURIComponent(text);
       window.open(url, "_blank"); note("WhatsApp"); closeModal();
     };
@@ -603,7 +616,7 @@
       closeModal(); toast("Sending…");
       try {
         const f = await getProfile();
-        await window.JSIGmail.send(st.google_client_id, Object.assign({ from: `${st.brand} <${st.mail_from}>`, attachments: [{ name: PROFILE_NAME, blob: f }] }, args));
+        await window.JSIGmail.send(st.google_client_id, Object.assign({ from: `${st.brand} <${st.mail_from}>`, attachments: [{ name: doc().name, blob: f }] }, args));
         note("email"); toast("Profile sent ✓");
       } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); }
     };
@@ -616,13 +629,13 @@
           if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("Email copied ✓"); } catch (e) {} }
           try { await navigator.share({ files: [file], title: sub, text: body }); note("email"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
-          const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\nCompany profile (PDF): " + profileUrl())}`];
+          const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\n" + doc().label + " (PDF): " + profileUrl())}`];
           location.href = `mailto:${encodeURIComponent(to)}?${q.join("&")}`; note("email"); closeModal();
         }
       } catch (e) { toast(e.message, true); }
     };
   };
-  window.viewProfile = () => window.open(PROFILE_FILE, "_blank");
+  window.viewProfile = () => window.open(doc().file, "_blank");
 
   // ------------------------------------------------------------------ inbox (Gmail)
   const MAIL = { list: null, query: "in:inbox", loading: false, error: "" };
