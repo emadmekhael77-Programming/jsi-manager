@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.4"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.5"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -136,12 +136,21 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-  function nextNumber(dept, type, date) {
-    const prefix = `JSI-${DEPT_CODE[dept]}-${TYPE_CODE[type]}-${(date || today()).slice(0, 4)}-`;
+  function nextNumber(dept, type, date, code) {
+    const prefix = `JSI-${DEPT_CODE[dept]}-${code || TYPE_CODE[type]}-${(date || today()).slice(0, 4)}-`;
     let n = 0;
     for (const d of DB.documents) if (d.number.startsWith(prefix)) n = Math.max(n, parseInt(d.number.split("-").pop(), 10) || 0);
     return prefix + String(n + 1).padStart(4, "0");
   }
+  // enquiries: "in" = received from a client (JSI-x-INQ-…), "out" = request for quotation issued to a supplier (JSI-x-RFQ-…)
+  function inqDir(d) {
+    if (d.direction) return d.direction;
+    const c = company(d.company_id);
+    if (c && /Supplier|Subcontractor/.test(c.kind || "")) return "out";
+    if (d.mail || (c && /Client/.test(c.kind || ""))) return "in";
+    return /-RFQ-/.test(d.number) ? "out" : "in";
+  }
+  const INQ_DIR = { in: { tab: "📥 Client Enquiries", sub: "RFQ received", short: "Client enquiry", co: "Client" }, out: { tab: "📤 Supplier RFQs", sub: "RFQ issued", short: "Supplier RFQ", co: "Supplier / Subcontractor" } };
   function defaultTerms(dept, type) {
     const s = DB.settings;
     if (type === "quotation") return s[`terms_${dept}_quotation`] || "";
@@ -309,7 +318,7 @@
     }
     return out;
   }
-  const docPdf = async (d, c) => window.JSIPDF.makePdf(d, DB.settings, c || company(d.company_id), await photosFor(d));
+  const docPdf = async (d, c) => window.JSIPDF.makePdf(d.doc_type === "inquiry" ? Object.assign({}, d, { direction: inqDir(d) }) : d, DB.settings, c || company(d.company_id), await photosFor(d));
   async function attFiles(d) {
     const out = [];
     for (const a of (d.attachments || []).filter((x) => !isImg(x) && !isLpo(x))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
@@ -432,7 +441,7 @@
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   window.emailDoc = function (id) {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
-    const subject = `${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} ${d.number} – ${st.brand}`;
+    const subject = `${d.doc_type === "inquiry" && inqDir(d) === "out" ? "Request for Quotation" : TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} ${d.number} – ${st.brand}`;
     const rcp = recipients(d, c);
     modal(`<h3>📧 Email ${TYPE_AR[d.doc_type]}</h3>
       <small class="muted">From: <bdi dir="ltr">${esc(st.mail_from || st.email)}</bdi></small>
@@ -502,7 +511,7 @@
   window.whatsappDoc = (id) => {
     const d = getDoc(id), c = company(d.company_id) || {}, st = DB.settings;
     const nPh = (d.attachments || []).filter(isImg).length, n = (d.attachments || []).filter((x) => !isLpo(x)).length - nPh;
-    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project && !toSupplier(d, c) ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
+    const text = `Dear ${dearLine(d, c)},\n\nPlease find attached our ${d.doc_type === "inquiry" && inqDir(d) === "out" ? "Request for Quotation" : TYPE_EN[d.doc_type] === "Invoice" ? "Tax Invoice" : TYPE_EN[d.doc_type]} No. ${d.number}${d.project && !toSupplier(d, c) ? " for " + d.project : ""}${nPh ? ` (including ${nPh} photo${nPh > 1 ? "s" : ""} on the attachment pages)` : ""}${n ? `, with ${n} more file${n > 1 ? "s" : ""}` : ""}.\n\nBest regards,\n${senderBlock(st)}\n${st.brand}`;
     const canFiles = !!(navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
     modal(`<h3>🟢 Send ${TYPE_AR[d.doc_type]} by WhatsApp</h3>
       <label>WhatsApp number<input id="w_ph" type="tel" dir="ltr" value="${esc((attnContacts(d, c).find((x) => x.phone) || {}).phone || c.phone || "")}" placeholder="+971 50 000 0000"></label>
@@ -765,7 +774,9 @@
     const items = src ? src.items : P().extractFromMail(m);
     const subject = supplierSubject(src ? src.subject : m.subject.replace(/^(re|fw|fwd):\s*/i, ""), src && src.project);
     const sups = DB.companies.filter((c) => /Supplier|Subcontractor/.test(c.kind || "")).sort((a, b) => a.name.localeCompare(b.name));
-    modal(`<h3>📨 Inquiry to suppliers</h3>
+    const rootId = src ? (src.doc_type === "inquiry" && inqDir(src) === "out" && src.parent_id ? src.parent_id : src.id) : null;
+    const asked = new Set(DB.documents.filter((x) => x.doc_type === "inquiry" && rootId && (x.parent_id === rootId || x.id === srcId) && inqDir(x) === "out").map((x) => x.company_id));
+    modal(`<h3>📨 Request for Quotation to suppliers</h3>
       <small class="muted">${items.length} item${items.length === 1 ? " is" : "s are"} copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
       <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
@@ -773,9 +784,9 @@
       <small class="muted">The project name is hidden from suppliers.</small>
       <p><b>Suppliers</b></p>${[...new Set(sups.map((c) => c.group).filter(Boolean))].length ? `<div class="chips"><small class="muted">Select a whole group:</small>${[...new Set(sups.map((c) => c.group).filter(Boolean))].sort().map((g) =>
         `<button type="button" class="pchip" data-grp="${esc(g)}">📁 ${esc(g)}</button>`).join("")}</div>` : ""}${sups.length > 5 ? `<input class="search" id="as_q" placeholder="🔍 Filter (name / material, e.g. gravel)">` : ""}
-      <div class="list" id="as_list">${sups.map((c) => `<label class="check" data-g="${esc(c.group || "")}" data-q="${esc([c.name, c.notes, c.address, c.group].join(" ").toLowerCase())}"><input type="checkbox" value="${c.id}"><span class="grow" style="display:block"><b>${esc(c.name)}</b><br><small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}${/Supplies: /.test(c.notes || "") ? "<br>" + esc((c.notes.match(/Supplies: (.*)/) || [])[1].slice(0, 110)) : ""}</small></span></label>`).join("") ||
+      <div class="list" id="as_list">${sups.map((c) => `<label class="check" data-g="${esc(c.group || "")}" data-q="${esc([c.name, c.notes, c.address, c.group].join(" ").toLowerCase())}"><input type="checkbox" value="${c.id}"><span class="grow" style="display:block"><b>${esc(c.name)}</b>${asked.has(c.id) ? ' <small class="chip" style="--c:#2F9E44">already sent</small>' : ""}<br><small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}${/Supplies: /.test(c.notes || "") ? "<br>" + esc((c.notes.match(/Supplies: (.*)/) || [])[1].slice(0, 110)) : ""}</small></span></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
-      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create inquiries</button></div>`);
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create RFQs</button></div>`);
     if ($("#as_q")) $("#as_q").oninput = (e) => { const q = e.target.value.toLowerCase().trim();
       document.querySelectorAll("#as_list [data-q]").forEach((l) => { l.hidden = !!q && !q.split(/\s+/).every((w) => l.dataset.q.includes(w)) && !l.querySelector("input").checked; }); };
     document.querySelectorAll("#modal-body .pchip[data-grp]").forEach((b) => b.onclick = () => {
@@ -788,16 +799,16 @@
       const dept = $("#as_dept").value, made = [];
       for (const cid of ids) {
         const sc = company(cid), ac = contactsOf(sc)[0];
-        const d = { id: newId(), dept, doc_type: "inquiry", number: nextNumber(dept, "inquiry"), date: today(), due_date: addDays(3),
+        const d = { id: newId(), dept, doc_type: "inquiry", direction: "out", number: nextNumber(dept, "inquiry", null, "RFQ"), date: today(), due_date: addDays(3),
           company_id: cid, attention: ac ? cLabel(ac) : "", project: "", delivery_to: $("#as_del").value.trim(), subject: $("#as_sub").value.trim(), reference: "",
           status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: 0, profit_pct: 0, paid_amount: 0, notes: "",
-          terms: defaultTerms(dept, "inquiry"), parent_id: src ? src.id : null, source_mail: m ? m.id : undefined,
+          terms: defaultTerms(dept, "inquiry"), parent_id: src ? (src.doc_type === "inquiry" && inqDir(src) === "out" && src.parent_id ? src.parent_id : src.id) : null, source_mail: m ? m.id : undefined,
           items: items.map((it) => ({ description: it.description || "", unit: it.unit || "", qty: +it.qty || 0, rate: 0, material: 0, labour: 0 })) };
         DB.documents.push(d); made.push(d);
       }
       save();
-      if (made.length === 1) { closeModal(); toast(`Inquiry ${made[0].number} created`); return go("#/doc/" + made[0].id); }
-      modal(`<h3>✅ ${made.length} supplier inquiries created</h3><div class="list">${made.map((d) => `<div class="item"><div class="grow"><b>${esc(company(d.company_id).name)}</b><br><small class="muted">${ltr(d.number)}</small></div>
+      if (made.length === 1) { closeModal(); toast(`RFQ ${made[0].number} created`); return go("#/doc/" + made[0].id); }
+      modal(`<h3>✅ ${made.length} supplier RFQs created</h3><div class="list">${made.map((d) => `<div class="item"><div class="grow"><b>${esc(company(d.company_id).name)}</b><br><small class="muted">${ltr(d.number)}</small></div>
         <button class="btn navy" onclick="emailDoc(${d.id})">📧 Email</button><button class="btn ghost" onclick="pdfFor(${d.id},'share')">📤 Share</button></div>`).join("")}</div>
         <div class="row end">${DB.settings.google_client_id ? `<button class="btn gold" id="as_all">✉️ Email all from ${esc(DB.settings.mail_from)}</button>` : ""}<button class="btn text" onclick="closeModal();go('#/dept/${dept}/inquiry')">Done</button></div>`);
       const all = $("#as_all");
@@ -806,7 +817,7 @@
         for (const d of made) {
           const c = company(d.company_id), r = recipients(d, c);
           if (!r.to) { skip.push(c.name); continue; }
-          await sendDocsViaGmail({ to: r.to, cc: r.cc, subject: `Inquiry ${d.number} – ${st.brand}`, body: fillTemplate(st.mail_body || "", d, c), docIds: [d.id] }); sent++;
+          await sendDocsViaGmail({ to: r.to, cc: r.cc, subject: `Request for Quotation ${d.number} – ${st.brand}`, body: fillTemplate(st.mail_body || "", d, c), docIds: [d.id] }); sent++;
         }
         toast(`${sent} inquir${sent === 1 ? "y" : "ies"} sent${skip.length ? ". No email for: " + skip.join(", ") : ""}`, !!skip.length);
         go("#/dept/" + dept + "/inquiry");
@@ -815,7 +826,7 @@
   };
   window.makeDocFromMail = (id, dept, type) => {
     const m = MSG[id], c = ensureCompanyFromMail(m);
-    const d = { id: newId(), dept, doc_type: type, number: nextNumber(dept, type), date: today(),
+    const d = { id: newId(), dept, doc_type: type, number: nextNumber(dept, type), date: today(), direction: type === "inquiry" ? "in" : undefined,
       due_date: addDays({ inquiry: 3, estimation: 7, quotation: dept === "supply" ? 15 : 30, proforma: 7, invoice: 30 }[type]),
       company_id: c.id, attention: m.from.name, project: "", subject: m.subject.replace(/^(re|fw|fwd):\s*/i, ""), reference: "Your email " + m.date.toLocaleDateString("en-GB"),
       status: "Draft", discount: 0, vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
@@ -865,7 +876,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const c = company(d.company_id), tt = computeTotals(d);
     return `<div class="card doc" onclick="go('#/doc/${d.id}')">
       <div class="doc-top"><div class="ic">${TYPE_ICON[d.doc_type]}</div>
-        <div class="grow"><b class="ell">${esc(c ? c.name : "— No company —")}</b><small>${ltr(d.number)}</small></div>${statusChip(d.status)}</div>
+        <div class="grow"><b class="ell">${esc(c ? c.name : "— No company —")}</b><small>${ltr(d.number)}${d.doc_type === "inquiry" ? " • " + (inqDir(d) === "out" ? "📤 RFQ to supplier" : "📥 from client") : ""}${d.doc_type === "inquiry" && inqDir(d) === "out" && getDoc(d.parent_id) ? " • for " + ltr(getDoc(d.parent_id).number) : ""}</small></div>${statusChip(d.status)}</div>
       <div class="doc-bot"><small class="grow ell">📅 ${ltr(d.date)}${showDept ? ` • ${DEPT_AR[d.dept]} / ${TYPE_AR[d.doc_type]}` : ""}${d.project ? " • " + esc(d.project) : ""}</small>
         ${d.doc_type === "inquiry" ? "" : `<b class="amt">${ltr("AED " + money(tt.grand))}</b>`}</div></div>`;
   }
@@ -913,7 +924,9 @@ Tel: ${esc(st.phone)}</textarea></label>
     type = type || sessionStorage.getItem("jsi_type_" + dept) || "quotation";
     sessionStorage.setItem("jsi_type_" + dept, type);
     const q = listSearch[dept].toLowerCase();
-    const docs = DB.documents.filter((d) => d.dept === dept && d.doc_type === type).filter((d) => {
+    const dir = sessionStorage.getItem("jsi_inq_dir") || "in";
+    const inqCount = (x) => DB.documents.filter((d) => d.dept === dept && d.doc_type === "inquiry" && inqDir(d) === x).length;
+    const docs = DB.documents.filter((d) => d.dept === dept && d.doc_type === type && (type !== "inquiry" || inqDir(d) === dir)).filter((d) => {
       if (!q) return true; const c = company(d.company_id);
       return [d.number, c && c.name, d.project, d.subject, d.lpo_no, d.reference].some((x) => (x || "").toLowerCase().includes(q));
     }).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
@@ -921,10 +934,12 @@ Tel: ${esc(st.phone)}</textarea></label>
     return banner(DEPT_AR[dept] + " Department", `${DEPT_AR[dept]} • ${TYPE_PL[type]}`) + `<div class="pad">
       <div class="tabs4">${TYPES.map((t) => `<button class="tab ${t === type ? "on" : ""}" onclick="go('#/dept/${dept}/${t}')"><span>${TYPE_ICON[t]}</span>${TYPE_AR[t]}</button>`).join("")}</div>
       <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
-        <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${TYPE_AR[type]}</button></div>
+        <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${type === "inquiry" ? INQ_DIR[dir].short : TYPE_AR[type]}</button></div>
+      ${type === "inquiry" ? `<div class="seg">${["in", "out"].map((x) => `<button class="${x === dir ? "on" : ""}" onclick="setInqDir('${x}')">${INQ_DIR[x].tab} <small>(${inqCount(x)})</small><br><small>${INQ_DIR[x].sub}</small></button>`).join("")}</div>` : ""}
       <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
       <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
   }
+  window.setInqDir = (x) => { sessionStorage.setItem("jsi_inq_dir", x); render(); };
   window.searchDocs = function (dept, v) {
     listSearch[dept] = v; const pos = v.length; render._keep = true; render(); render._keep = false;
     const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
@@ -934,7 +949,9 @@ Tel: ${esc(st.phone)}</textarea></label>
     const d = getDoc(id); if (!d) return notFound();
     const c = company(d.company_id), t = d.doc_type, tt = computeTotals(d);
     const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v ? esc(v) : "—"}</b></div>`;
-    const targets = { inquiry: ["estimation", "quotation"], estimation: ["quotation"], quotation: ["proforma", "invoice"], proforma: ["invoice"], invoice: [] }[t];
+    const isOut = t === "inquiry" && inqDir(d) === "out", src = isOut && getDoc(d.parent_id);
+    const rfqs = t === "inquiry" && !isOut ? DB.documents.filter((x) => x.doc_type === "inquiry" && x.parent_id === d.id && inqDir(x) === "out") : [];
+    const targets = { inquiry: isOut ? [] : ["estimation", "quotation"], estimation: ["quotation"], quotation: ["proforma", "invoice"], proforma: ["invoice"], invoice: [] }[t];
     const items = d.items.map((it, i) => {
       let right = "", sub = `${it.qty} ${it.unit}`;
       if (t === "estimation") right = "Cost " + money((+it.material + +it.labour) * it.qty);
@@ -952,9 +969,11 @@ Tel: ${esc(st.phone)}</textarea></label>
         ${t === "estimation" ? `<small class="muted">Margin on selling price: ${tt.margin_pct.toFixed(1)}%</small>` : ""}</div>`;
     }
     return `<div class="pad narrow">
-      <div class="card"><div class="row"><small class="gold grow">${TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
+      <div class="card"><div class="row"><small class="gold grow">${t === "inquiry" ? INQ_DIR[inqDir(d)].short + " (" + INQ_DIR[inqDir(d)].sub + ")" : TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
         <h2>${ltr(d.number)}</h2>
-        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}
+        ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}${d.delivery_to ? kv("Delivery to", d.delivery_to) : ""}
+        ${src ? `<div class="kv"><span>Client enquiry</span><b class="link" onclick="go('#/doc/${src.id}')">${ltr(src.number)} ↗</b></div>` : ""}
+        ${rfqs.length ? `<div class="kv"><span>Supplier RFQs issued</span><b>${rfqs.map((x) => `<span class="link" onclick="go('#/doc/${x.id}')">${esc((company(x.company_id) || {}).name || x.number)}</span>`).join(", ")}</b></div>` : ""}
         ${["quotation", "proforma", "invoice"].includes(t) ? `<div class="wrap">${(d.attachments || []).filter((a) => a.kind === "lpo").map((a) =>
           `<button class="btn ghost" onclick="openAttachment(${d.id},'${a.aid}')">📄 View client LPO</button>`).join("")}
           <label class="btn ghost">📷 ${(d.attachments || []).some((a) => a.kind === "lpo") ? "Add another LPO page" : "Add client LPO (photo / PDF)"}<input type="file" multiple accept="image/*,application/pdf" hidden onchange="addAttachments(${d.id}, this.files, 'lpo')"></label></div>` : ""}</div>
@@ -965,7 +984,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
         <label class="btn ghost">📎 Add photos / files${(d.attachments || []).length ? ` (${d.attachments.length})` : ""}<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label>
         ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 Convert to ${TYPE_AR[nt]}</button>`).join("")}
-        ${["inquiry", "estimation", "quotation"].includes(t) && (d.items || []).length && !(t === "inquiry" && /Supplier|Subcontractor/.test((c || {}).kind || "")) ? `<button class="btn ghost" onclick="askSuppliers(${d.id})">📨 Send inquiry to suppliers</button>` : ""}
+        ${["inquiry", "estimation", "quotation"].includes(t) && (d.items || []).length ? `<button class="btn ghost" onclick="askSuppliers(${d.id})">📨 ${isOut ? "Send this RFQ to other suppliers" : "Send RFQ to suppliers"}</button>` : ""}
       </div>
       <div class="row"><label class="grow">Status <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
         <button class="btn ghost" onclick="dupDoc(${d.id})">📄 Duplicate</button><button class="btn danger-ghost" onclick="delDoc(${d.id})">🗑️ Delete</button></div>
@@ -994,6 +1013,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         company_id: null, attention: "", project: "", subject: "", reference: "", status: "Draft", discount: 0,
         vat_rate: num(DB.settings.vat_rate) || 5, overhead_pct: type === "estimation" ? 10 : 0, profit_pct: type === "estimation" ? 15 : 0,
         paid_amount: 0, notes: "", terms: defaultTerms(dept, type), parent_id: null, items: [] };
+      if (type === "inquiry") { draft.direction = sessionStorage.getItem("jsi_inq_dir") || "in"; if (draft.direction === "out") draft.number = nextNumber(dept, "inquiry", null, "RFQ"); }
     }
     const d = draft, t = d.doc_type;
     const f = (k, label, extra) => `<label>${label}<input data-k="${k}" value="${esc(d[k])}" ${extra || ""}></label>`;
@@ -1007,7 +1027,8 @@ Tel: ${esc(st.phone)}</textarea></label>
     }
     return `<div class="pad narrow" id="editor">
       <div class="card"><h3>${TYPE_ICON[t]} ${TYPE_AR[t]} – ${DEPT_AR[d.dept]} Department</h3>
-        <div class="row"><label class="grow">${t === "inquiry" ? "Company / Supplier" : "Company / Client"} *
+        ${t === "inquiry" ? `<label>Enquiry type<select id="inq_dir">${["in", "out"].map((x) => `<option value="${x}" ${inqDir(d) === x ? "selected" : ""}>${INQ_DIR[x].short} – ${INQ_DIR[x].sub}</option>`).join("")}</select></label>` : ""}
+        <div class="row"><label class="grow">${t === "inquiry" ? (inqDir(d) === "out" ? "Supplier / Subcontractor" : "Client") : "Company / Client"}${t === "inquiry" ? "" : " *"}
           <select data-k="company_id"><option value="">— Select company —</option>${opts}</select></label>
           <button class="btn ghost sq" onclick="quickCompany()" title="New company">＋🏢</button></div>
         <div id="attnChips" class="chips"></div>
@@ -1039,6 +1060,11 @@ Tel: ${esc(st.phone)}</textarea></label>
         if (k !== "notes" && k !== "terms") renderTotals();
       });
     });
+    const dsel = $("#inq_dir");
+    if (dsel) dsel.onchange = () => {
+      draft.direction = dsel.value;
+      if (!draft.id) { draft.number = nextNumber(draft.dept, "inquiry", null, dsel.value === "out" ? "RFQ" : "INQ"); const n = document.querySelector('[data-k="number"]'); if (n) n.value = draft.number; }
+    };
     renderAttnChips();
     renderItems();
   }
@@ -1670,7 +1696,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     // two users may have created the same number at the same time: renumber the newer draft
     const seenNo = {};
     [...DB.documents].sort((a, b) => (a._u || 0) - (b._u || 0)).forEach((d) => {
-      if (seenNo[d.number] && d.status === "Draft") { d.number = nextNumber(d.dept, d.doc_type, d.date); d._u = Date.now(); }
+      if (seenNo[d.number] && d.status === "Draft") { d.number = nextNumber(d.dept, d.doc_type, d.date, d.number.split("-")[2]); d._u = Date.now(); }
       seenNo[d.number] = 1;
     });
     buildSnap(); localStorage.setItem(KEY, JSON.stringify(DB));

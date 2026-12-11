@@ -196,3 +196,9 @@ label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance
 @media (max-width: 480px) { .tab { font-size: 11px; } .mini small { font-size: 10px; } }
 .row:has(> .search) { flex-wrap: wrap; } .row > .search.grow { min-width: 220px; flex-basis: 100%; }
 @media (min-width: 900px) { .row > .search.grow { flex-basis: 0; } }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 10px; }
+.seg button { background: #fff; border: 1px solid #DDD8CC; border-radius: 12px; padding: 8px 6px; font: inherit; font-weight: 700; color: var(--navy); cursor: pointer; line-height: 1.25; }
+.seg button small { font-weight: 400; opacity: .75; }
+.seg button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.seg button.on small { opacity: .85; }
+.kv .link, span.link { color: #2F6FD6; text-decoration: underline; }

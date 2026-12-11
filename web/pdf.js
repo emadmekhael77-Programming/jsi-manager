@@ -105,21 +105,24 @@
 
   function build(doc0, st, company, photos) {
     photos = photos || [];
+    const inqOut = doc0.doc_type === "inquiry" && (doc0.direction ? doc0.direction === "out" : /Supplier|Subcontractor/.test((company || {}).kind || "") || /-RFQ-/.test(doc0.number));
+    const TITLE = doc0.doc_type === "inquiry" ? (inqOut ? "REQUEST FOR QUOTATION" : "CLIENT ENQUIRY") : TITLES[doc0.doc_type];
     const d = doc0, t = d.doc_type, items = d.items || [];
     const tt = computeTotals(d, items);
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: "mm", format: "a4" });
     doc.addFileToVFS("Amiri-Regular.ttf", assets.ar); doc.addFont("Amiri-Regular.ttf", "Amiri", "normal");
     doc.addFileToVFS("Amiri-Bold.ttf", assets.arb); doc.addFont("Amiri-Bold.ttf", "Amiri", "bold");
-    doc.setProperties({ title: `${TITLES[t]} ${d.number}`, author: st.brand });
+    doc.setProperties({ title: `${TITLE} ${d.number}`, author: st.brand });
     let y = TOP + 6;
 
     function need(h) { if (y + h > BOTTOM) { doc.addPage(); y = TOP + 4; } }
 
     // ---- title
     doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(22);
-    doc.text(TITLES[t], LM, y + 6);
-    if (SUBTITLES[t]) { doc.setFont("helvetica", "italic"); doc.setFontSize(8.5); doc.setTextColor(...GREY); doc.text(SUBTITLES[t], LM, y + 10.5); }
+    doc.text(TITLE, LM, y + 6);
+    const SUB = t === "inquiry" ? (inqOut ? "Please quote your best prices" : "Received – internal record") : SUBTITLES[t];
+    if (SUB) { doc.setFont("helvetica", "italic"); doc.setFontSize(8.5); doc.setTextColor(...GREY); doc.text(SUB, LM, y + 10.5); }
     doc.setFillColor(...GOLD_LIGHT); doc.rect(W - RM - 44, y + 1, 44, 6.5, "F");
     doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(7.5);
     doc.text(DIVISION[d.dept], W - RM - 22, y + 5.3, { align: "center" });
@@ -128,7 +131,7 @@
 
     // ---- to block (left) + meta table (right)
     const c = company || {};
-    const toLabel = { inquiry: "TO (SUPPLIER / SUBCONTRACTOR)", invoice: "BILL TO", estimation: "CLIENT", quotation: "QUOTATION TO", proforma: "BILL TO" }[t];
+    const toLabel = { inquiry: inqOut ? "TO (SUPPLIER / SUBCONTRACTOR)" : "FROM (CLIENT)", invoice: "BILL TO", estimation: "CLIENT", quotation: "QUOTATION TO", proforma: "BILL TO" }[t];
     let ly = y;
     const leftW = CW * 0.56;
     doc.setTextColor(...GOLD); doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.text(toLabel, LM, ly + 2); ly += 6.5;
@@ -153,7 +156,7 @@
     if (c.trn) { doc.text("TRN: " + c.trn, LM, ly); ly += 4; }
 
     const dueLabel = { inquiry: "Reply By", estimation: "Target Date", quotation: "Valid Until", proforma: "Payment Due", invoice: "Due Date" }[t];
-    const noLabel = { inquiry: "Inquiry No.", estimation: "Estimate No.", quotation: "Quotation No.", proforma: "Proforma No.", invoice: "Invoice No." }[t];
+    const noLabel = { inquiry: inqOut ? "RFQ No." : "Enquiry No.", estimation: "Estimate No.", quotation: "Quotation No.", proforma: "Proforma No.", invoice: "Invoice No." }[t];
     const meta = [[noLabel, d.number], ["Date", niceDate(d.date)]];
     if (d.reference) meta.push([t === "proforma" ? "Quotation Ref." : "Your / Our Ref.", d.reference]);
     if (d.lpo_no) meta.push(["LPO No.", d.lpo_no]);
@@ -184,7 +187,7 @@
       }
       y += 1.5;
     }
-    const intro = t === "inquiry"
+    const intro = t === "inquiry" && inqOut
       ? "Dear Sir / Madam,\nWe kindly request your best quotation for the following items. Please fill in your unit prices and return this inquiry, or send your formal quotation quoting our inquiry number." +
         (d.delivery_to ? `\nPrices to include delivery to ${d.delivery_to}.` : "")
       : t === "quotation" ? "Dear Sir / Madam,\nThank you for your inquiry. We are pleased to submit our offer as follows:" : "";
@@ -312,7 +315,7 @@
     } else if (d.terms) { const b = box(termsTitle, d.terms, LM, CW, 7.6); need(b.h); b.draw(y); y += b.h + 5; }
 
     if (photos.length) { // photos of the offer are part of the PDF: listed here, shown on the attachment pages
-      const ref = "ATTACHMENTS: " + photos.map((p, i) => `(${i + 1}) ${p.name}`).join("   ") + "  – see attachment pages, which form part of this " + TITLES[t].toLowerCase() + ".";
+      const ref = "ATTACHMENTS: " + photos.map((p, i) => `(${i + 1}) ${p.name}`).join("   ") + "  – see attachment pages, which form part of this " + TITLE.toLowerCase() + ".";
       doc.setFont("helvetica", "bold"); doc.setFontSize(7.8); doc.setTextColor(...NAVY);
       const lines = doc.splitTextToSize(ref, CW); need(lines.length * 3.8 + 3);
       lines.forEach((ln) => { doc.text(ln, LM, y + 3); y += 3.8; }); y += 3;
@@ -360,7 +363,7 @@
       doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
       doc.text("ATTACHMENTS", LM, y + 5);
       doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(...GREY);
-      doc.text(`${TITLES[t]} ${d.number}`, W - RM, y + 5, { align: "right" });
+      doc.text(`${TITLE} ${d.number}`, W - RM, y + 5, { align: "right" });
       doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(LM, y + 8, W - RM, y + 8); y += 13;
       const group = photos.slice(i, i + 2), maxH = group.length === 1 ? (photos.length === 1 ? 190 : 95) : 92;
       group.forEach((p, j) => {
