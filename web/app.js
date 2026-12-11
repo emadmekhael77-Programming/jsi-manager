@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.5"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.7"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1010,7 +1010,6 @@ Tel: ${esc(st.phone)}</textarea></label>
         <div class="card stat"><small>💰 Total outstanding</small><b>${ltr("AED " + money(outstandingAll))}</b></div></div>
       <div class="grid2-lg">${s}${c}</div>
       <div class="card row nomb link" onclick="sendProfile()"><span class="grow">📘 Send company profile</span><b>WhatsApp / Email ›</b></div>
-      <div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 Reference price list</span><b>${P().count() ? P().count() + " items" : "Upload Excel file ›"}</b></div>
       <div class="row"><h3 class="grow">Recent documents</h3><button class="btn gold" onclick="newDocModal()">＋ New document</button></div>
       <div class="list">${recent.map((d) => docCard(d, true)).join("") || `<div class="card empty">No documents yet. Start by registering a company, then create your first quotation.</div>`}</div></div>`;
   }
@@ -1039,6 +1038,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
         <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${type === "inquiry" ? INQ_DIR[dir].short : TYPE_AR[type]}</button></div>
       ${type === "inquiry" ? `<div class="seg">${["in", "out"].map((x) => `<button class="${x === dir ? "on" : ""}" onclick="setInqDir('${x}')">${INQ_DIR[x].tab} <small>(${inqCount(x)})</small><br><small>${INQ_DIR[x].sub}</small></button>`).join("")}</div>` : ""}
+      ${type === "estimation" ? `<div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 Reference prices <small class="muted">(guide cost prices for estimating)</small></span><b>${P().count() ? P().count() + " items ›" : "Upload Excel file ›"}</b></div>` : ""}
       ${type === "inquiry" && dir === "out" && docs.some((d) => d.status === "Draft") ? `<div class="row end"><button class="btn ghost" onclick="checkSentMail()">🔄 Check Gmail Sent</button><button class="btn navy" onclick="sendAllDrafts('${dept}')">✉️ Send all draft RFQs (${docs.filter((d) => d.status === "Draft").length})</button></div>` : ""}
       <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
       <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
@@ -1630,7 +1630,45 @@ Tel: ${esc(st.phone)}</textarea></label>
     return m[String(u || "").toUpperCase()] || u;
   }
   const priceSearch = { q: "", sort: "date", dir: -1, sub: "" };
+  // ---- price list password: salted PBKDF2 hash kept in settings (shared through Drive, never in the code); unlocked per app session
+  const PRICE_OK = "jsi_price_ok";
+  function priceLockScreen() {
+    const has = DB.settings.price_lock && DB.settings.price_lock.h;
+    return banner("Reference Prices", "Protected") + `<div class="pad narrow"><div class="card">
+      <h3>🔒 ${has ? "Enter the price list password" : "Set a password for the price list"}</h3>
+      ${has ? "" : `<small class="muted">Choose the password now. It is saved for the whole team (through the shared Google Drive data) and asked once each time the app is opened.</small>`}
+      <form onsubmit="event.preventDefault();${has ? "priceUnlock()" : "priceSetPw()"}">
+        <label>Password<input id="pp1" type="password" autocomplete="${has ? "current-password" : "new-password"}" required></label>
+        ${has ? "" : `<label>Repeat password<input id="pp2" type="password" autocomplete="new-password" required></label>`}
+        <div class="row end"><button class="btn text" type="button" onclick="history.back()">Back</button><button class="btn gold">${has ? "🔓 Open" : "💾 Set password"}</button></div></form></div></div>`;
+  }
+  window.priceUnlock = async () => {
+    const L = DB.settings.price_lock;
+    if (await pbkdf2($("#pp1").value, L.s, L.i) === L.h) { sessionStorage.setItem(PRICE_OK, "1"); render(); }
+    else { toast("Wrong password", true); $("#pp1").value = ""; $("#pp1").focus(); }
+  };
+  window.priceSetPw = async (change) => {
+    const L = DB.settings.price_lock;
+    if (change) {
+      return modal(`<h3>🔒 Price list password</h3><form onsubmit="event.preventDefault();priceChangePw()">
+        ${L && L.h ? `<label>Current password<input id="pc0" type="password" autocomplete="current-password" required></label>` : ""}
+        <label>New password<input id="pp1" type="password" autocomplete="new-password" required></label><label>Repeat new password<input id="pp2" type="password" autocomplete="new-password" required></label>
+        <div class="row end"><button class="btn ghost" type="button" onclick="closeModal()">Cancel</button><button class="btn gold">💾 Save</button></div></form>`);
+    }
+    const a = $("#pp1").value, b = $("#pp2").value;
+    if (a.length < 6) return toast("Use at least 6 characters", true);
+    if (a !== b) return toast("The two passwords are different", true);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), it = 200000;
+    DB.settings.price_lock = { s: salt, i: it, h: await pbkdf2(a, salt, it) }; DB.settings_u = Date.now(); save();
+    sessionStorage.setItem(PRICE_OK, "1"); closeModal(); toast("Price list password saved ✓"); render();
+  };
+  window.priceChangePw = async () => {
+    const L = DB.settings.price_lock;
+    if (L && L.h && await pbkdf2($("#pc0").value, L.s, L.i) !== L.h) return toast("Current password is wrong", true);
+    await window.priceSetPw(false);
+  };
   function pricesScreen() {
+    if (!sessionStorage.getItem(PRICE_OK)) return priceLockScreen();
     const info = P().info();
     if (!info) return banner("Price List", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
       <small>Upload the Excel file (LPO Items & Prices). It stays on this device only and is never uploaded.</small><br>
@@ -1728,6 +1766,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="exportBackup()">💾 Backup (save file)</button>
         <label class="btn ghost">📥 Restore backup<input type="file" accept=".json,application/json" hidden onchange="importBackup(this.files[0])"></label>
         <button class="btn ghost" onclick="go('#/prices')">📒 Price list (${P().count()} items)</button>
+        <button class="btn ghost" onclick="priceSetPw(true)">🔒 Price list password</button>
         ${P().count() ? '<button class="btn danger-ghost" onclick="clearPrices()">🗑️ Clear price list</button>' : ""}
         <button class="btn ghost" onclick="loadDemo()">🧪 Load demo data</button></div>
       <p class="muted center"><small>App version ${APP_VERSION}</small></p>
