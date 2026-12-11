@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.7.9"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.0"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1006,7 +1006,7 @@ Tel: ${esc(st.phone)}</textarea></label>
           ${["quotation", "proforma", "invoice"].includes(t) ? f("lpo_no", "Client LPO No.", 'dir="ltr"') : ""}</div>
         ${f("subject", "Subject")}
         <label>Status<select data-k="status">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label></div>
-      <div class="row"><h3 class="grow">Items</h3>${d.mail && d.mail.id ? `<button class="btn ghost" onclick="itemsFromMail()">📥 Items from email</button>` : ""}<button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
+      <div class="row"><h3 class="grow">Items</h3>${d.mail && d.mail.id ? `<button class="btn ghost" onclick="itemsFromMail()">📥 Items from email</button>` : ""}<button class="btn ghost" onclick="pasteItems()">📋 Paste items</button><button class="btn ghost" onclick="suggestAll()">💡 Price from list</button><button class="btn gold" onclick="addItem()">＋ Add item</button></div>
       <div id="items"></div>
       ${money_}
       <h3>Notes & Terms</h3><div class="card">
@@ -1114,6 +1114,39 @@ Tel: ${esc(st.phone)}</textarea></label>
     if (cash) box.insertAdjacentHTML("beforeend", `<small class="cash-note">💵 Cash order: below AED ${money(cashLimit()).replace(/\.00$/, "")}, payment term set to cash</small>`);
     const ta = document.querySelector('[data-k="terms"]'); if (ta && draft.terms !== before) ta.value = draft.terms;
   }
+  // items from pasted text: a table copied from a PDF, Excel or a photo (iPhone Live Text: hold on the text in the photo → Copy)
+  const PASTE_UNITS = { m3: "m³", "m³": "m³", cum: "m³", m2: "m²", "m²": "m²", sqm: "m²", lm: "Lm", rm: "Lm", m: "m", nos: "Nos", no: "Nos", pcs: "Pcs", pc: "Pcs", ea: "Nos",
+    set: "Set", sets: "Set", lot: "Lot", ls: "LS", kg: "kg", ton: "Ton", tons: "Ton", mt: "Ton", bag: "Bag", bags: "Bag", trip: "Trip", trips: "Trip", load: "Load", loads: "Load",
+    roll: "Roll", rolls: "Roll", box: "Box", boxes: "Box", ltr: "Ltr", l: "Ltr", pallet: "Pallet", pallets: "Pallet" };
+  function parsePastedItems(text) {
+    const flat = " " + (text || "").replace(/\r/g, "").replace(/\n+/g, " ").replace(/\s+/g, " ") + " ";
+    const re = new RegExp(`\\s(\\d{1,3})[.)]?\\s+(.+?)\\s+([\\d,]+(?:\\.\\d+)?)\\s*(${Object.keys(PASTE_UNITS).join("|")})(?=[\\s.,;]|$)`, "gi");
+    const out = []; let m;
+    while ((m = re.exec(flat))) {
+      let desc = m[2].replace(/\s+[A-Z]{1,4}-?\d{3,}[A-Z]?$/i, "").replace(/\b(\d+\s*mm)\s+tick\b/gi, "$1 THICK").trim(); // drop a project code column, fix "TICK"
+      if (desc.length < 3 || /^(description|item|qty)/i.test(desc)) continue;
+      out.push({ description: desc, unit: PASTE_UNITS[m[4].toLowerCase()] || m[4], qty: +m[3].replace(/,/g, ""), rate: 0, material: 0, labour: 0 });
+    }
+    if (out.length) return out;
+    const lineRe = new RegExp(`^\\s*(?:[-•*]\\s*)?(.{3,}?)\\s*[-–:,]?\\s+([\\d,]+(?:\\.\\d+)?)\\s*(${Object.keys(PASTE_UNITS).join("|")})\\.?\\s*$`, "i");
+    for (const line of (text || "").split(/\n/)) { const k = line.match(lineRe); if (k) out.push({ description: k[1].trim(), unit: PASTE_UNITS[k[3].toLowerCase()], qty: +k[2].replace(/,/g, ""), rate: 0, material: 0, labour: 0 }); }
+    if (out.length) return out;
+    return P().extractItems(text, "").map((it) => Object.assign({ rate: 0, material: 0, labour: 0 }, it));
+  }
+  window.JSI_parsePasted = parsePastedItems;
+  window.pasteItems = () => {
+    modal(`<h3>📋 Paste items</h3>
+      <label>Paste the item lines (description, quantity, unit)<textarea id="pi_txt" rows="7" dir="ltr" placeholder="1  Crushed gravel 10-20 mm beige, 150 mm thick   118.00  M3"></textarea></label>
+      <small class="muted">From a photo on iPhone: open the photo, press and hold on the text, tap <b>Select All</b> → <b>Copy</b>, then paste here. Works the same for text copied from a PDF, email or Excel.</small>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="pi_ok">Add items</button></div>`);
+    $("#pi_ok").onclick = () => {
+      const found = parsePastedItems($("#pi_txt").value);
+      if (!found.length) return toast("No item lines found. Each line needs a description, a quantity and a unit.", true);
+      found.forEach((it) => { if (P().count()) { const r = P().suggest(it.description, 1)[0]; if (r && r.score >= 0.45) applySuggestion(it, r.e, draft.doc_type); } });
+      draft.items = draft.items.filter((it) => (it.description || "").trim()).concat(found);
+      closeModal(); renderItems(); toast(`Added ${found.length} item${found.length === 1 ? "" : "s"} – please check them`);
+    };
+  };
   window.itemsFromMail = async () => {
     const id = draft.mail && draft.mail.id; if (!id) return;
     toast("Reading the email…");
