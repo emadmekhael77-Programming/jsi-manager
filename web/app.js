@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.7"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.8"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -410,10 +410,17 @@
     if (n.length) return n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0];
     return (c && c.contact_person) || "Sir / Madam";
   }
+  // every email copies the default CC (Settings > Email) and the sender (Settings > Sender email, e.g. Mary), never twice
+  function autoCc(to, cc) {
+    const st = DB.settings, skip = new Set(String(to || "").toLowerCase().split(/[,;\s]+/).concat([(st.mail_from || "").toLowerCase()]));
+    const all = [cc, st.mail_cc, st.contact2_email].join(",").split(/[,;\s]+/).map((x) => x.trim()).filter((x) => x.includes("@"));
+    const out = []; for (const x of all) { const k = x.toLowerCase(); if (!skip.has(k)) { skip.add(k); out.push(x); } }
+    return out.join(", ");
+  }
   function recipients(d, c) { // To = emails of the contacts in Attn (else company email); CC = default CC
     const sel = attnContacts(d, c).map((x) => x.email).filter(Boolean);
     const to = sel.length ? sel : [c && c.email].filter(Boolean);
-    return { to: [...new Set(to)].join(", "), cc: DB.settings.mail_cc || "" };
+    return { to: [...new Set(to)].join(", "), cc: autoCc(to.join(","), "") };
   }
   // "Name, Title, email, phone" or "Name <email>" per line → contacts
   function parseContacts(text) {
@@ -525,6 +532,7 @@
     };
   };
   async function sendDocsViaGmail({ to, cc, subject, body, docIds, threadId, inReplyTo, references }) {
+    cc = autoCc(to, cc);
     const st = DB.settings;
     toast("Sending…");
     try {
@@ -664,7 +672,7 @@
     if ($("#p_gmail")) $("#p_gmail").onclick = async () => {
       const to = $("#p_to").value.trim(); if (!to) return toast("Enter the email", true);
       remember("email", to);
-      const args = { to, cc: st.mail_cc || "", subject: $("#p_sub").value, body: $("#p_body").value };
+      const args = { to, cc: autoCc(to, ""), subject: $("#p_sub").value, body: $("#p_body").value };
       closeModal(); toast("Sending…");
       try {
         const f = await getProfile();
@@ -682,6 +690,7 @@
           try { await navigator.share({ files: [file], title: sub, text: body }); note("email"); closeModal(); } catch (e) { if (e.name !== "AbortError") throw e; }
         } else {
           const q = [`subject=${encodeURIComponent(sub)}`, `body=${encodeURIComponent(body + "\n\n" + doc().label + " (PDF): " + profileUrl())}`];
+          if (autoCc(to, "")) q.push(`cc=${encodeURIComponent(autoCc(to, ""))}`);
           location.href = `mailto:${encodeURIComponent(to)}?${q.join("&")}`; note("email"); closeModal();
         }
       } catch (e) { toast(e.message, true); }
@@ -1536,10 +1545,10 @@ Tel: ${esc(st.phone)}</textarea></label>
       ["Company details (letterhead)", [["brand", "Brand name"], ["legal_name", "Legal name"], ["arabic_name", "Arabic name"], ["tagline", "Tagline"],
         ["license_no", "Licence no."], ["trn", "TRN (VAT no.)"], ["address", "Address"], ["pobox", "P.O. Box"], ["phone", "Phone"], ["email", "Email"], ["web", "Website"]]],
       ["Bank details (shown on invoices; kept in the shared company data, not on the public website)", [["bank_name", "Bank name"], ["bank_account_name", "Account name"], ["bank_account_no", "Account no."], ["bank_account_type", "Account type"], ["bank_iban", "IBAN"], ["bank_swift", "SWIFT"]]],
-      ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
+      ["Email", [["mail_from", "Sending email"], ["mail_cc", "Default CC on every email (optional)"], ["google_client_id", "Google Client ID (Gmail connection)"]]],
       ["Price list & payment", [["suggest_markup", "Markup on purchase price for suggestions %"], ["cash_limit", "Cash orders below (AED, incl. VAT)"], ["late_fee_pct", "Late payment charge (% per month)"]]],
       ["Signature & VAT", [["signatory", "Authorised signatory"], ["signatory_title", "Job title"], ["vat_rate", "Default VAT %"]]],
-      ["Sender of quotations, emails & WhatsApp (e.g. Marketing)", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (optional)"]]],
+      ["Sender of quotations, emails & WhatsApp (e.g. Marketing)", [["contact2_name", "Name"], ["contact2_title", "Job title"], ["contact2_phone", "Mobile"], ["contact2_email", "Email (copied on every email the app sends)"]]],
     ];
     const terms = [["terms_supply_quotation", "Supply quotation terms"], ["terms_contracting_quotation", "Contracting quotation terms"], ["terms_proforma", "Proforma invoice terms"], ["terms_invoice", "Invoice terms"], ["terms_inquiry", "Inquiry instructions to supplier"]];
     return banner("Settings", "Letterhead, bank details and terms") + `<div class="pad narrow" id="settings">
