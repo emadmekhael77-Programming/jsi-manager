@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.1"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.2"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -769,7 +769,7 @@
       <small class="muted">${items.length} item${items.length === 1 ? "" : "s"} are copied with description, unit and quantity. The client's name, contacts and prices are NOT sent.</small>
       <label>Department<select id="as_dept">${["supply", "contracting"].map((x) => `<option value="${x}" ${(src ? src.dept : "supply") === x ? "selected" : ""}>${DEPT_AR[x]}</option>`).join("")}</select></label>
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
-      <label>Delivery to (optional – supplier prices include delivery)<input id="as_del" placeholder="e.g. project site, Jebel Ali, Dubai"></label>
+      <label>Delivery to (optional – supplier prices include delivery)<input id="as_del" value="${esc(src && src.delivery_to || "")}" placeholder="e.g. project site, DAMAC Lagoons, Dubai"></label>
       <small class="muted">The project name is hidden from suppliers.</small>
       <p><b>Suppliers</b></p><div class="list" id="as_list">${sups.map((c) => `<label class="check"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}</small></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
@@ -1173,7 +1173,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     const all = document.querySelectorAll('#items textarea'); if (all.length) all[all.length - 1].focus(); };
   window.delItem = (i) => { draft.items.splice(i, 1); renderItems(); };
   window.saveDraft = (then) => {
-    if (!draft.company_id) return toast("Select a company first", true);
+    if (!draft.company_id && draft.doc_type !== "inquiry") return toast("Select a company first", true);
     if (DB.documents.some((x) => x.number === draft.number && x.id !== draft.id)) return toast("This document number is already used", true);
     draft.items = draft.items.filter((it) => (it.description || "").trim());
     applyCashRule(draft);
