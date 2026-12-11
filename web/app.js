@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.0"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.1"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -592,7 +592,8 @@
       await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to, cc, subject, body, attachments, threadId, inReplyTo, references });
       (docIds || []).forEach((id) => markSent(getDoc(id)));
       toast("Sent ✓ from " + st.mail_from);
-    } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); }
+      return true;
+    } catch (e) { console.error(e); toast("Sending failed: " + e.message, true); return false; }
   }
 
   window.whatsappDoc = (id) => {
@@ -958,7 +959,10 @@ Tel: ${esc(st.phone)}</textarea></label>
   };
 
   function markSent(d) {
-    if (d.status === "Draft") { d.status = d.doc_type === "invoice" ? "Issued" : d.doc_type === "estimation" ? "Draft" : "Sent"; save(); setTimeout(render, 300); }
+    if (!d) return;
+    d.sent_at = today();
+    if (d.status === "Draft") d.status = d.doc_type === "invoice" ? "Issued" : d.doc_type === "estimation" ? "Draft" : "Sent";
+    save(); setTimeout(render, 300);
   }
 
   // ------------------------------------------------------------------ screens
@@ -1026,9 +1030,34 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
         <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${type === "inquiry" ? INQ_DIR[dir].short : TYPE_AR[type]}</button></div>
       ${type === "inquiry" ? `<div class="seg">${["in", "out"].map((x) => `<button class="${x === dir ? "on" : ""}" onclick="setInqDir('${x}')">${INQ_DIR[x].tab} <small>(${inqCount(x)})</small><br><small>${INQ_DIR[x].sub}</small></button>`).join("")}</div>` : ""}
+      ${type === "inquiry" && dir === "out" && docs.some((d) => d.status === "Draft") ? `<div class="row end"><button class="btn navy" onclick="sendAllDrafts('${dept}')">✉️ Send all draft RFQs (${docs.filter((d) => d.status === "Draft").length})</button></div>` : ""}
       <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
       <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
   }
+  // email every Draft supplier RFQ of the department to its supplier, after a confirmation list
+  window.sendAllDrafts = (dept) => {
+    const st = DB.settings;
+    const drafts = DB.documents.filter((d) => d.dept === dept && d.doc_type === "inquiry" && inqDir(d) === "out" && d.status === "Draft").sort((a, b) => a.id - b.id);
+    if (!st.google_client_id) return toast("Connect Gmail first (Settings > Email)", true);
+    const rows = drafts.map((d) => { const c = company(d.company_id), r = recipients(d, c || {}); return { d, c, r }; });
+    modal(`<h3>✉️ Send ${drafts.length} draft RFQ${drafts.length > 1 ? "s" : ""}</h3>
+      <small class="muted">Each RFQ goes to its own supplier from ${esc(st.mail_from)}, with its PDF and files. Untick any you don't want to send.</small>
+      <div class="list">${rows.map(({ d, c, r }, i) => `<label class="item check"><input type="checkbox" data-i="${i}" ${r.to ? "checked" : "disabled"}>
+        <div class="grow"><b>${esc((c && c.name) || "No supplier")}</b> <small class="muted">${ltr(d.number)}</small><br>
+        <small dir="ltr">${r.to ? esc(r.to) + (r.cc ? " • CC " + esc(r.cc) : "") : "⚠️ no email – open the RFQ to add one"}</small></div></label>`).join("")}</div>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn gold" id="sad_go">✉️ Send now</button></div>`);
+    $("#sad_go").onclick = async () => {
+      const pick = [...document.querySelectorAll("#modal-body input[data-i]:checked")].map((x) => rows[+x.dataset.i]);
+      if (!pick.length) return toast("Nothing selected", true);
+      closeModal(); let ok = 0;
+      for (const { d, c, r } of pick) {
+        const subject = `Request for Quotation ${d.number} – ${st.brand}`;
+        if (await sendDocsViaGmail({ to: r.to, cc: r.cc, subject, body: fillTemplate(st.mail_body || "", d, c || {}), docIds: [d.id] })) ok++;
+      }
+      toast(`${ok} of ${pick.length} RFQs sent${ok < pick.length ? " – the rest stay Draft" : " ✓"}`, ok < pick.length);
+      render();
+    };
+  };
   window.setInqDir = (x) => { sessionStorage.setItem("jsi_inq_dir", x); render(); };
   window.searchDocs = function (dept, v) {
     listSearch[dept] = v; const pos = v.length; render._keep = true; render(); render._keep = false;
@@ -1059,7 +1088,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         ${t === "estimation" ? `<small class="muted">Margin on selling price: ${tt.margin_pct.toFixed(1)}%</small>` : ""}</div>`;
     }
     return `<div class="pad narrow">
-      <div class="card"><div class="row"><small class="gold grow">${t === "inquiry" ? INQ_DIR[inqDir(d)].short + " (" + INQ_DIR[inqDir(d)].sub + ")" : TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>
+      <div class="card"><div class="row"><small class="gold grow">${t === "inquiry" ? INQ_DIR[inqDir(d)].short + " (" + INQ_DIR[inqDir(d)].sub + ")" : TYPE_AR[t]} – ${DEPT_AR[d.dept]}</small>${statusChip(d.status)}</div>${d.sent_at ? `<small class="muted">📤 Last sent ${ltr(d.sent_at)}</small>` : ""}
         <h2>${ltr(d.number)}</h2>
         ${kv("Company", c && c.name)}${kv("Date", d.date)}${kv(DUE_AR[t], d.due_date)}${kv("Project", d.project)}${kv("Subject", d.subject)}${kv("Reference", d.reference)}${d.lpo_no ? kv("LPO No.", d.lpo_no) : ""}${d.delivery_to ? kv("Delivery to", d.delivery_to) : ""}
         ${src ? `<div class="kv"><span>Client enquiry</span><b class="link" onclick="go('#/doc/${src.id}')">${ltr(src.number)} ↗</b></div>` : ""}
