@@ -240,3 +240,10 @@ label.check input { width: auto; margin: 0; -webkit-appearance: auto; appearance
 .ptable .c-i .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
 .ptable .c-i .t.open { -webkit-line-clamp: unset; display: block; }
 @media (max-width: 700px) { .pad select.grow { min-width: 60%; } }
+.divchips { max-height: 124px; overflow-y: auto; }
+.divtag { display: inline-block; margin-top: 2px; padding: 1px 7px; border-radius: 10px; background: #f1ede3; color: #6b6555; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.divtag:hover { background: #fde9c4; }
+.ptable .c-i .divtag.m { display: none; }
+.ptable .c-v { white-space: nowrap; }
+@media (max-width: 700px) { .ptable .c-v { display: none; } .ptable .c-i .divtag.m { display: inline-block; } }
+.ptable mark { background: #ffe08a; padding: 0 1px; border-radius: 3px; }

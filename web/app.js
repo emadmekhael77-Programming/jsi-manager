@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.7"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.9"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -1038,7 +1038,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row"><input class="search grow" placeholder="🔍 Search (number / company / project)" value="${esc(listSearch[dept])}" oninput="searchDocs('${dept}',this.value)">
         <button class="btn gold" onclick="go('#/new/${dept}/${type}')">＋ New ${type === "inquiry" ? INQ_DIR[dir].short : TYPE_AR[type]}</button></div>
       ${type === "inquiry" ? `<div class="seg">${["in", "out"].map((x) => `<button class="${x === dir ? "on" : ""}" onclick="setInqDir('${x}')">${INQ_DIR[x].tab} <small>(${inqCount(x)})</small><br><small>${INQ_DIR[x].sub}</small></button>`).join("")}</div>` : ""}
-      ${type === "estimation" ? `<div class="card row nomb link" onclick="go('#/prices')"><span class="grow">📒 Reference prices <small class="muted">(guide cost prices for estimating)</small></span><b>${P().count() ? P().count() + " items ›" : "Upload Excel file ›"}</b></div>` : ""}
+      ${type === "estimation" ? `<div class="card row nomb link" onclick="go('#/prices/${dept}')"><span class="grow">📒 Reference prices <small class="muted">(guide cost prices for estimating)</small></span><b>${P().count() ? (P().info().entries.filter((e) => e.k === (dept === "supply" ? "supply" : "contracting")).length) + " items ›" : "Upload Excel file ›"}</b></div>` : ""}
       ${type === "inquiry" && dir === "out" && docs.some((d) => d.status === "Draft") ? `<div class="row end"><button class="btn ghost" onclick="checkSentMail()">🔄 Check Gmail Sent</button><button class="btn navy" onclick="sendAllDrafts('${dept}')">✉️ Send all draft RFQs (${docs.filter((d) => d.status === "Draft").length})</button></div>` : ""}
       <small class="muted">${docs.length} documents${type !== "inquiry" ? ` • Total ${ltr("AED " + money(total))}` : ""}</small>
       <div class="list grid-docs">${docs.map((d) => docCard(d)).join("") || `<div class="card empty">${TYPE_ICON[type]}<br>No ${TYPE_PL[type].toLowerCase()} yet</div>`}</div></div>`;
@@ -1667,36 +1667,118 @@ Tel: ${esc(st.phone)}</textarea></label>
     if (L && L.h && await pbkdf2($("#pc0").value, L.s, L.i) !== L.h) return toast("Current password is wrong", true);
     await window.priceSetPw(false);
   };
-  function pricesScreen() {
+  // ---- divisions: keyword rules (first match wins), then the file's sub-category; the user can move any item (settings.price_div, synced)
+  const DIV_RULES = [
+    ["Irrigation", /irrigat|\bicv|\bpgv|decoder|root watering|dripper|\bdrip|sprinkl|emitter|bubbler|solenoid|valve box|rotor|rain ?bird|hunter|\btoro\b|ldpe|poly ?pipe|\bpe pipe|lateral pipe/],
+    ["Softscape", /\bplant|\btree|\bpalm|shrub|grass|\bturf|seasonal|flower|\bsoil|compost|fertili|peat ?moss|mulch|density|bougain|pennisetum|sesuvium|asystasia|hamelia|jatropha|petunia|ficus|conocarpus|ground ?cover|oah|overall height/],
+    ["Hardscape", /interlock|\bkerb|\bcurb|paver|paving|cobble|stepping|shotblast|\btile|marble|granite|\bstone|porcelain|edging|\bslab/],
+    ["Electrical", /cable|\bwire|xlpe|\bswa\b|\blight(?!\s*(grey|gray|beige|brown|colou?r|weight|duty))|lighting|\blamp|\bled\b|socket outlet|switch|breaker|\bmcb|\bdb\b|conduit|trunking|\bgland|earth|electric|duct pipe|pvc box|lux|fitting.*light|bulb|transformer|\bisolator/],
+    ["Pools & Water features", /\bpool|chlorin|skimmer|jet\b|filter|\bpump|fountain|water ?feature|aquarius/],
+    ["Sanitary & Fixtures", /basin|mixer|shower|\bwc\b|toilet|sanitary|faucet|\btap\b|urinal|sink|bidet/],
+    ["Plumbing & Drainage", /u?pvc|\bppr|\bpipe|elbow|\btee\b|coupler|reducer|manhole|drain|gully|valve|union|socket|bend|adaptor|adapter|\bclamp|flange|nipple|gate valve|sewer|grp/],
+    ["Aggregates & Sand", /\bsand\b|gravel|aggregate|road ?base|pebble|crusher|dune|washed/],
+    ["Civil & Concrete", /cement|concrete|\bblock|ready ?mix|mortar|plaster|adhesive|weber|grout|\bbrick|screed|\bopc\b|\bsrc\b|ice charges|pump charges/],
+    ["Steel & Metal", /steel|rebar|deformed|\bbar\b|\bgi\b|alumin|\bms\b|angle|channel|\bplate\b|\bbolt|\bnut\b|washer|anchor|\bnail|\bmesh|binding wire|\brod\b|\bsheet metal/],
+    ["Paints & Chemicals", /paint|primer|waterproof|membrane|sealant|silicone|\bglue|epoxy|thinner|bitum|chemical|varnish|polish|coating/],
+    ["Timber & Joinery", /timber|\bwood|plywood|\bmdf|joinery|\bdoor|veneer/],
+    ["Scaffolding & Formwork", /scaffold|formwork|shuttering|\bprop\b|\bjack\b|coupler.*scaff/],
+    ["Safety & Consumables", /safety|glove|helmet|goggle|google|vest|\bboot|\bmask|\btape|cloth|sponge|bucket|\bfire|first aid|tissue|handwash|surgery|polythene|po there|sheet|bag|rope|broom|consumable|ppe|coverall/],
+    ["Tools & Equipment", /drill|grinder|hammer|spirit|sprit|level|wheel ?barrow|compactor|generator|spare|carburet|gasket|spark|\btool|machine|cutter|blade|disc|spanner|ladder|trolley|engine|bearing|nozzle|injector/],
+    ["Equipment hire", /hiring|\bhire|rental|\brent\b|crane|jcb|bobcat|excavator|loader|forklift|dumper|roller.*month/],
+    ["Manpower", /manpower|labou?r|helper|carpenter|mason|fixer|operator|supervisor|technician|foreman/],
+    ["Transport", /transport|\btrip\b|\bbus\b|truck|trailer|delivery|freight|shipping|land cruiser|fortuner|pickup|vehicle/],
+  ];
+  const SUB_DIV = { "Plants & landscaping": "Softscape", "Irrigation": "Irrigation", "Electrical & lighting": "Electrical", "Pipes & fittings": "Plumbing & Drainage",
+    "Pools & sanitary": "Pools & Water features", "Concrete, blocks & cement": "Civil & Concrete", "Stone, marble & tiles": "Hardscape", "Steel, metal & aluminium": "Steel & Metal",
+    "Paints, chemicals & waterproofing": "Paints & Chemicals", "PPE & consumables": "Safety & Consumables", "Equipment, tools & spares": "Tools & Equipment",
+    "Scaffolding & formwork": "Scaffolding & Formwork", "Timber & joinery": "Timber & Joinery", "Transport & buses": "Transport" };
+  const divKey = (e) => String(e.d || "").trim().toLowerCase();
+  function divOf(e) {
+    const o = (DB.settings.price_div || {})[divKey(e)]; if (o) return o;
+    const t = String(e.d || "").toLowerCase();
+    for (const [n, re] of DIV_RULES) if (re.test(t)) return n;
+    return SUB_DIV[e.sub] || "Other";
+  }
+  const DIV_ICON = { Irrigation: "💧", Softscape: "🌿", Electrical: "⚡", "Pools & Water features": "🏊", "Sanitary & Fixtures": "🚿", "Plumbing & Drainage": "🔧", "Aggregates & Sand": "⛰️",
+    "Civil & Concrete": "🧱", Hardscape: "🪨", "Steel & Metal": "🔩", "Paints & Chemicals": "🎨", "Timber & Joinery": "🪵", "Scaffolding & Formwork": "🏗️", "Safety & Consumables": "🦺",
+    "Tools & Equipment": "🛠️", "Equipment hire": "🚜", Manpower: "👷", Transport: "🚚", Other: "📦" };
+  const divLabel = (d) => (DIV_ICON[d] || "📁") + " " + d;
+  // keyword search: any order, part of a word, case/punctuation ignored, small spelling slips allowed (googles = goggles, glows ≈ gloves)
+  const kwNorm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9\u0600-\u06FF.]+/g, " ").replace(/(\D)\.|\.(\D)/g, "$1 $2");
+  const kwWords = (q) => kwNorm(q).split(/\s+/).filter(Boolean);
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i]; let best = i;
+      for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); best = Math.min(best, cur[j]); }
+      if (best > max) return max + 1; prev = cur;
+    }
+    return prev[b.length];
+  }
+  function kwHit(w, tok) {
+    if (tok.includes(w)) return true;
+    if (w.length < 4 || /\d/.test(w)) return false;
+    const max = w.length >= 5 ? 2 : 1;
+    if (max === 2 && w.length < 7 && (w[0] !== tok[0] || w[1] !== tok[1])) return lev(w, tok, 1) <= 1;
+    return lev(w, tok.slice(0, w.length + max), max) <= max || lev(w, tok, max) <= max;
+  }
+  function kwMatch(words, text) { const toks = kwNorm(text).split(/\s+/).filter(Boolean); return words.every((w) => toks.some((t) => kwHit(w, t))); }
+  function kwMark(text, words) {
+    if (!words.length) return esc(text);
+    return String(text).split(/(\s+)/).map((part) => { const t = kwNorm(part).trim(); return t && t.split(" ").some((x) => words.some((w) => kwHit(w, x))) ? `<mark>${esc(part)}</mark>` : esc(part); }).join("");
+  }
+  function pricesScreen(dept) {
     if (!sessionStorage.getItem(PRICE_OK)) return priceLockScreen();
     const info = P().info();
-    if (!info) return banner("Price List", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
-      <small>Upload the Excel file (LPO Items & Prices). It stays on this device only and is never uploaded.</small><br>
+    if (!info) return banner("Reference Prices", "Purchase price reference from LPOs") + `<div class="pad narrow"><div class="card empty">📒<br>No price list yet<br>
+      <small>Upload the Excel file (LPO Items & Prices).</small><br>
       <label class="btn gold">📥 Import Excel file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div></div>`;
-    const q = priceSearch.q.trim(), kf = priceSearch.k || "";
-    // every item is listed; search keeps items containing all the words (falls back to similar items)
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const base = info.entries.filter((e) => (!kf || e.k === kf) && (!priceSearch.sub || e.sub === priceSearch.sub));
-    let list = words.length ? base.filter((e) => { const t = [e.d, e.sub, e.lastSup, (e.s || []).join(" "), e.lpo].join(" ").toLowerCase(); return words.every((w) => t.includes(w)); }) : base.slice();
+    // Supply shows materials only, Contracting shows contracting items only
+    const kf = dept === "supply" ? "supply" : dept === "contracting" ? "contracting" : (priceSearch.k || "");
+    if (priceSearch.dept !== dept) { priceSearch.dept = dept; priceSearch.div = ""; }
+    const q = priceSearch.q.trim(), dv = priceSearch.div || "";
+    const words = kwWords(q);
+    const inK = info.entries.filter((e) => !kf || e.k === kf);
+    const counts = {}; inK.forEach((e) => { const d = divOf(e); counts[d] = (counts[d] || 0) + 1; });
+    const divs = Object.keys(counts).sort((a, b) => (a === "Other") - (b === "Other") || counts[b] - counts[a]);
+    const base = inK.filter((e) => !dv || divOf(e) === dv);
+    let list = words.length ? base.filter((e) => kwMatch(words, [e.d, divOf(e), e.lastSup, (e.s || []).join(" "), e.lpo].join(" "))) : base.slice();
     const fuzzy = words.length && !list.length;
-    if (fuzzy) list = P().suggest(q, 60, kf || undefined).map((x) => x.e).filter((e) => !priceSearch.sub || e.sub === priceSearch.sub);
-    const S = priceSearch.sort, D = priceSearch.dir, key = { item: (e) => (e.d || "").toLowerCase(), price: (e) => +e.p || 0, sup: (e) => (e.lastSup || "").toLowerCase(), date: (e) => e.date || "", n: (e) => e.n || 0 }[S];
-    if (!fuzzy) list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * D; });
-    const subs = [...new Set(info.entries.filter((e) => !kf || e.k === kf).map((e) => e.sub).filter(Boolean))].sort();
+    if (fuzzy) list = P().suggest(q, 60, kf || undefined).map((x) => x.e).filter((e) => (!kf || e.k === kf) && (!dv || divOf(e) === dv));
+    const S = priceSearch.sort, D = priceSearch.dir, key = { item: (e) => (e.d || "").toLowerCase(), price: (e) => +e.p || 0, sup: (e) => (e.lastSup || "").toLowerCase(), date: (e) => e.date || "", n: (e) => e.n || 0, div: (e) => divOf(e) }[S];
+    const exact = (e) => { const t = kwNorm(e.d); return words.every((w) => t.includes(w)) ? 0 : 1; };
+    if (!fuzzy) list.sort((a, b) => (words.length ? exact(a) - exact(b) : 0) || (() => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * D; })());
+    window.__plist = list;
     const th = (k, l, cls) => `<th class="${cls || ""} sortable" onclick="priceSort('${k}')">${l}${S === k ? (D > 0 ? " ▲" : " ▼") : ""}</th>`;
-    const nK = (k) => info.entries.filter((e) => e.k === k).length;
-    return banner("Price List", `${info.entries.length} items • ${info.file}`) + `<div class="pad">
+    const title = kf === "supply" ? "Reference Prices – Materials" : kf === "contracting" ? "Reference Prices – Contracting" : "Reference Prices";
+    return banner(title, `${inK.length} items • ${info.file}`) + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search an item (e.g. upvc elbow 2 inch)" value="${esc(priceSearch.q)}" oninput="searchPrices(this.value)">
         <label class="btn ghost">📥 Update file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importPrices(this.files[0])"></label></div>
-      ${nK("supply") + nK("contracting") ? `<div class="chips">${[["", "All", info.entries.length], ["supply", "🧱 Materials", nK("supply")], ["contracting", "🛠️ Contracting", nK("contracting")]].map(([k, l, n]) =>
-        `<button class="pchip ${kf === k ? "on" : ""}" onclick="priceKind('${k}')">${l} (${n})</button>`).join("")}</div>` : ""}
-      <div class="row nomb">${subs.length ? `<select class="grow" onchange="priceSub(this.value)"><option value="">All categories (${subs.length})</option>${subs.map((x) => `<option ${x === priceSearch.sub ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
-        <small class="muted">${fuzzy ? "No exact match – closest items" : `<b>${list.length}</b> of ${info.entries.length} items`} • cost prices (sell = cost + ${esc(DB.settings.suggest_markup)}%)</small></div>
-      <div class="ptable-wrap"><table class="ptable"><thead><tr><th class="c-n">#</th>${th("item", "Item")}<th class="c-u">Unit</th>${th("price", "Last price", "c-p")}<th class="c-r">Range</th>${th("sup", "Supplier", "c-s")}${th("date", "Date", "c-d")}${th("n", "×", "c-t")}</tr></thead>
-        <tbody>${list.map((e, i) => `<tr><td class="c-n">${i + 1}</td><td class="c-i"><span class="t" title="${esc(e.d)}" onclick="this.classList.toggle('open')">${esc(e.d)}</span>${e.sub && !priceSearch.sub ? `<small>${e.k === "contracting" ? "🛠️" : "🧱"} ${esc(e.sub)}</small>` : ""}</td><td class="c-u">${esc(e.u || "")}</td>
+      ${dept ? "" : `<div class="chips">${[["", "All", info.entries.length], ["supply", "🧱 Materials", info.entries.filter((e) => e.k === "supply").length], ["contracting", "🛠️ Contracting", info.entries.filter((e) => e.k === "contracting").length]].map(([k, l, n]) =>
+        `<button class="pchip ${kf === k ? "on" : ""}" onclick="priceKind('${k}')">${l} (${n})</button>`).join("")}</div>`}
+      <div class="chips divchips"><button class="pchip ${!dv ? "on" : ""}" onclick="priceDiv('')">All divisions (${inK.length})</button>${divs.map((d) =>
+        `<button class="pchip ${dv === d ? "on" : ""}" data-d="${esc(d)}" onclick="priceDiv(this.dataset.d)">${divLabel(d)} (${counts[d]})</button>`).join("")}</div>
+      <small class="muted">${fuzzy ? "No exact match – closest items" : `<b>${list.length}</b> items`} • cost prices (sell = cost + ${esc(DB.settings.suggest_markup)}%) • tap a division tag to move an item</small>
+      <div class="ptable-wrap"><table class="ptable"><thead><tr><th class="c-n">#</th>${th("item", "Item")}${th("div", "Division", "c-v")}<th class="c-u">Unit</th>${th("price", "Last price", "c-p")}<th class="c-r">Range</th>${th("sup", "Supplier", "c-s")}${th("date", "Date", "c-d")}${th("n", "×", "c-t")}</tr></thead>
+        <tbody>${list.map((e, i) => `<tr><td class="c-n">${i + 1}</td><td class="c-i"><span class="t" title="${esc(e.d)}" onclick="this.classList.toggle('open')">${kwMark(e.d, words)}</span><small class="divtag m" onclick="priceMove(${i})">${divLabel(divOf(e))} ✎</small></td>
+          <td class="c-v"><small class="divtag" onclick="priceMove(${i})">${divLabel(divOf(e))} ✎</small></td><td class="c-u">${esc(e.u || "")}</td>
           <td class="c-p" dir="ltr">${money(e.p)}</td><td class="c-r" dir="ltr">${e.lo !== e.hi ? money(e.lo) + "–" + money(e.hi) : ""}</td><td class="c-s">${esc(e.lastSup || (e.s || []).join(", "))}</td><td class="c-d" dir="ltr">${esc(e.date || "")}</td><td class="c-t">${e.n > 1 ? e.n : ""}</td></tr>`).join("")
-          || '<tr><td colspan="8" class="muted" style="text-align:center;padding:20px">No results</td></tr>'}</tbody></table></div></div>`;
+          || '<tr><td colspan="9" class="muted" style="text-align:center;padding:20px">No results</td></tr>'}</tbody></table></div></div>`;
   }
+  window.priceDiv = (d) => { priceSearch.div = d; render(); };
+  window.priceMove = (i) => {
+    const e = window.__plist[i]; if (!e) return;
+    const all = [...new Set([...DIV_RULES.map((r) => r[0]), "Other", ...Object.values(DB.settings.price_div || {})])];
+    modal(`<h3>Move to division</h3><small class="muted">${esc(e.d)}</small>
+      <div class="chips" style="margin-top:10px">${all.map((d) => `<button class="pchip ${divOf(e) === d ? "on" : ""}" data-d="${esc(d)}" onclick="priceSetDiv(${i},this.dataset.d)">${divLabel(d)}</button>`).join("")}</div>
+      <div class="row"><input id="pd_new" class="grow" placeholder="Or type a new division (e.g. Furniture)"><button class="btn gold" onclick="priceSetDiv(${i},$('#pd_new').value)">Save</button></div>
+      <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
+  };
+  window.priceSetDiv = (i, d) => {
+    d = String(d || "").trim(); if (!d) return toast("Choose a division", true);
+    const e = window.__plist[i]; DB.settings.price_div = Object.assign({}, DB.settings.price_div, { [divKey(e)]: d }); save(); closeModal(); render(); toast("Moved to " + d);
+  };
   window.priceKind = (k) => { priceSearch.k = k; priceSearch.sub = ""; render(); };
   window.priceSub = (v) => { priceSearch.sub = v; render(); };
   window.priceSort = (k) => { if (priceSearch.sort === k) priceSearch.dir *= -1; else { priceSearch.sort = k; priceSearch.dir = k === "date" || k === "n" ? -1 : 1; } render(); };
@@ -1864,7 +1946,7 @@ Tel: ${esc(st.phone)}</textarea></label>
       case "inbox": html = inboxScreen();
         if (!MAIL.list && !MAIL.loading && !MAIL.error && window.JSIGmail.isConnected()) setTimeout(() => window.loadInbox(), 0); // still signed in: load straight away
         break;
-      case "prices": html = pricesScreen(); break;
+      case "prices": html = pricesScreen(parts[1]); if (parts[1]) { sub = true; title = "Reference prices"; } break;
       case "mail": html = mailScreen(parts[1]); sub = true; title = "Message"; break;
       default: html = dashboard();
     }
