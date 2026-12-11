@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.9"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.9.0"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -323,9 +323,9 @@
     return out;
   }
   const docPdf = async (d, c) => window.JSIPDF.makePdf(d.doc_type === "inquiry" ? Object.assign({}, d, { direction: inqDir(d) }) : d, DB.settings, c || company(d.company_id), await photosFor(d));
-  async function attFiles(d) {
+  async function attFiles(d, skip) {
     const out = [];
-    for (const a of (d.attachments || []).filter((x) => !isImg(x) && !isLpo(x))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
+    for (const a of (d.attachments || []).filter((x) => !isImg(x) && !isLpo(x) && !(skip && skip.has(x.aid)))) { const b = await attBlob(a); out.push(b instanceof File ? b : new File([b], a.name, { type: a.mime })); }
     return out;
   }
   window.openAttachment = async (id, aid) => {
@@ -487,12 +487,18 @@
       <small class="muted">From: <bdi dir="ltr">${esc(st.mail_from || st.email)}</bdi></small>
       <label>To${contactsOf(c).length ? " (contacts in Attn)" : " (company email)"}<input id="m_to" type="email" multiple dir="ltr" value="${esc(rcp.to)}" placeholder="name@company.com"></label>
       ${contactsOf(c).some((x) => x.email) ? `<div class="chips">${contactsOf(c).filter((x) => x.email).map((x) => `<button type="button" class="pchip" data-mail="${esc(x.email)}">＋ ${esc(x.name || x.email)}</button>`).join("")}<small class="muted">Tap to add to CC</small></div>` : ""}
-      <label>CC (optional)<input id="m_cc" type="email" multiple dir="ltr" value="${esc(rcp.cc)}"></label>
+      <label>CC${st.contact2_email ? ` (${esc(st.contact2_name || "sender")} is copied automatically)` : ""}<input id="m_cc" type="email" multiple dir="ltr" value="${esc(rcp.cc)}" placeholder="${esc(st.contact2_name || "Mary")}'s email, other emails…"></label>
+      ${!st.contact2_email ? `<small class="warn-note">⚠️ ${esc(st.contact2_name || "Mary")}'s email is not saved yet. Type it in CC above and tick the box below so it is copied on every email.</small>` : ""}
+      <label class="check"><input type="checkbox" id="m_keepcc"> Always CC these addresses on every email</label>
       <label>Subject<input id="m_sub" dir="ltr" value="${esc(subject)}"></label>
       <label>Message<textarea id="m_body" rows="8" dir="ltr">${esc(fillTemplate(st.mail_body || "", d, c))}</textarea></label>
+      <div class="att-box"><b>📎 Attachments</b><div id="m_att"></div>
+        <label class="btn ghost sm">＋ Add file / photo<input type="file" id="m_addf" multiple hidden></label></div>
       <small class="muted">${isPhone() ? "Your mail app opens with the PDF attached. The company email is copied: paste it in To if it is missing." :
         "The PDF downloads and your mail program opens with the details filled in. Drag the file into the message and send."}</small>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="m_send">📤 ${st.google_client_id ? "Via mail app" : "Send"}</button></div>`);
+    const MA = mailAttachUI(d, c);
+    const keepCc = () => { if ($("#m_keepcc").checked) saveDefaultCc($("#m_to").value, $("#m_cc").value); };
     document.querySelectorAll("#modal-body .pchip[data-mail]").forEach((b) => b.onclick = () => {
       const all = [$("#m_to").value, $("#m_cc").value].join(",").toLowerCase();
       if (all.includes(b.dataset.mail.toLowerCase())) return toast("Already included");
@@ -503,7 +509,8 @@
       $("#m_direct").onclick = async () => {
         const to = $("#m_to").value.trim(); if (!to) return toast("Enter the company email", true);
         if (!c.email && c.id) { c.email = to; save(); }
-        const args = { to, cc: $("#m_cc").value.trim(), subject: $("#m_sub").value, body: $("#m_body").value, docIds: [d.id] };
+        keepCc();
+        const args = { to, cc: $("#m_cc").value.trim(), subject: $("#m_sub").value, body: $("#m_body").value, docIds: [d.id], skipAids: MA.skip, extraFiles: MA.extra };
         if (d.mail) Object.assign(args, { threadId: d.mail.threadId, inReplyTo: d.mail.messageId, references: d.mail.references });
         closeModal(); await sendDocsViaGmail(args);
       };
@@ -511,12 +518,12 @@
     $("#m_send").onclick = async () => {
       const to = $("#m_to").value.trim(), cc = $("#m_cc").value.trim(), sub = $("#m_sub").value, body = $("#m_body").value;
       if (to && !c.email && c.id) { c.email = to; save(); }
-      closeModal();
+      keepCc(); closeModal();
       try {
         const p = await docPdf(d, c);
         const name = `${d.number}.pdf`;
         const file = new File([p.output("blob")], name, { type: "application/pdf" });
-        const extra = await attFiles(d), all = [file, ...extra];
+        const extra = [...(await attFiles(d, MA.skip)), ...MA.extra], all = [file, ...extra];
         if (isPhone() && navigator.canShare && navigator.canShare({ files: all })) {
           if (to && navigator.clipboard) { try { await navigator.clipboard.writeText(to); toast("Company email copied ✓"); } catch (e) {} }
           try { await navigator.share({ files: all, title: sub, text: body }); markSent(d); } catch (e) { if (e.name !== "AbortError") throw e; }
@@ -531,7 +538,45 @@
       } catch (e) { console.error(e); toast("Could not send: " + e.message, true); }
     };
   };
-  async function sendDocsViaGmail({ to, cc, subject, body, docIds, threadId, inReplyTo, references }) {
+  // "Attachments" list in the email window: the PDF (photos are inside it), the separate files, add/remove for this email
+  function mailAttachUI(d, c) {
+    const st = { skip: new Set(), extra: [] };
+    const icon = (n, m) => /^image\//.test(m || "") ? "🖼️" : /pdf$/i.test(n) ? "📄" : /xlsx?$|csv$/i.test(n) ? "📊" : /docx?$/i.test(n) ? "📝" : "📎";
+    const kb = (n) => n ? (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB") : "";
+    const draw = () => {
+      const imgs = (d.attachments || []).filter(isImg), files = (d.attachments || []).filter((x) => !isImg(x) && !isLpo(x));
+      const row = (ic, name, info, prev, rm, off) => `<div class="att-row${off ? " off" : ""}"><span>${ic}</span><span class="att-n" dir="ltr">${esc(name)}</span><small class="muted">${info}</small>
+        <button type="button" class="btn text sm" data-prev="${prev}">👁️</button>${rm ? `<button type="button" class="btn text sm" data-rm="${rm}">${off ? "↩️ Add back" : "✕"}</button>` : ""}</div>`;
+      $("#m_att").innerHTML = row("📄", d.number + ".pdf", imgs.length ? `PDF • includes ${imgs.length} photo${imgs.length > 1 ? "s" : ""}` : "PDF", "pdf", "", false)
+        + (imgs.length ? `<div class="att-thumbs">${imgs.map((a) => `<img data-aid="${esc(a.aid)}" alt="">`).join("")}</div>` : "")
+        + files.map((a) => row(icon(a.name, a.mime), a.name, st.skip.has(a.aid) ? "not attached" : kb(a.size), "a:" + a.aid, "a:" + a.aid, st.skip.has(a.aid))).join("")
+        + st.extra.map((f, i) => row(icon(f.name, f.type), f.name, kb(f.size) + " • this email only", "x:" + i, "x:" + i, false)).join("");
+      document.querySelectorAll("#m_att img[data-aid]").forEach(async (im) => { try { im.src = URL.createObjectURL(await attBlob(d.attachments.find((x) => x.aid === im.dataset.aid))); } catch (e) {} });
+      document.querySelectorAll("#m_att [data-prev]").forEach((b) => b.onclick = async () => {
+        const k = b.dataset.prev, win = window.open("about:blank", "_blank");
+        try {
+          const blob = k === "pdf" ? (await docPdf(d, c)).output("blob") : k[0] === "x" ? st.extra[+k.slice(2)] : await attBlob(d.attachments.find((x) => x.aid === k.slice(2)));
+          const u = URL.createObjectURL(blob); if (win) win.location.href = u; else window.open(u, "_blank");
+        } catch (e) { if (win) win.close(); toast(e.message, true); }
+      });
+      document.querySelectorAll("#m_att [data-rm]").forEach((b) => b.onclick = () => {
+        const k = b.dataset.rm;
+        if (k[0] === "x") st.extra.splice(+k.slice(2), 1); else { const a = k.slice(2); st.skip.has(a) ? st.skip.delete(a) : st.skip.add(a); }
+        draw();
+      });
+    };
+    $("#m_addf").onchange = (e) => { st.extra.push(...e.target.files); e.target.value = ""; draw(); };
+    draw();
+    return st;
+  }
+  function saveDefaultCc(to, cc) {
+    const s = DB.settings, toL = String(to || "").toLowerCase();
+    const have = [s.mail_cc, s.contact2_email].join(",").toLowerCase();
+    const add = String(cc || "").split(/[,;\s]+/).map((x) => x.trim()).filter((x) => x.includes("@") && !toL.includes(x.toLowerCase()) && !have.includes(x.toLowerCase()));
+    if (!add.length) return;
+    s.mail_cc = [s.mail_cc, ...add].filter(Boolean).join(", "); save(); toast("Will CC on every email: " + add.join(", "));
+  }
+  async function sendDocsViaGmail({ to, cc, subject, body, docIds, threadId, inReplyTo, references, skipAids, extraFiles }) {
     cc = autoCc(to, cc);
     const st = DB.settings;
     toast("Sending…");
@@ -541,8 +586,9 @@
         const d = getDoc(id);
         const p = await docPdf(d);
         attachments.push({ name: `${d.number}.pdf`, blob: p.output("blob") });
-        for (const f of await attFiles(d)) attachments.push({ name: f.name, blob: f });
+        for (const f of await attFiles(d, skipAids)) attachments.push({ name: f.name, blob: f });
       }
+      for (const f of extraFiles || []) attachments.push({ name: f.name, blob: f });
       await window.JSIGmail.send(st.google_client_id, { from: `${st.brand} <${st.mail_from}>`, to, cc, subject, body, attachments, threadId, inReplyTo, references });
       (docIds || []).forEach((id) => markSent(getDoc(id)));
       toast("Sent ✓ from " + st.mail_from);
