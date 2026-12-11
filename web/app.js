@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.8.3"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.8.4"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -771,12 +771,17 @@
       <label>Subject<input id="as_sub" value="${esc(subject)}"></label>
       <label>Delivery to (optional – supplier prices include delivery)<input id="as_del" value="${esc(src && src.delivery_to || "")}" placeholder="e.g. project site, DAMAC Lagoons, Dubai"></label>
       <small class="muted">The project name is hidden from suppliers.</small>
-      <p><b>Suppliers</b></p>${sups.length > 5 ? `<input class="search" id="as_q" placeholder="🔍 Filter (name / material, e.g. gravel)">` : ""}
-      <div class="list" id="as_list">${sups.map((c) => `<label class="check" data-q="${esc([c.name, c.notes, c.address].join(" ").toLowerCase())}"><input type="checkbox" value="${c.id}"><span class="grow" style="display:block"><b>${esc(c.name)}</b><br><small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}${/Supplies: /.test(c.notes || "") ? "<br>" + esc((c.notes.match(/Supplies: (.*)/) || [])[1].slice(0, 110)) : ""}</small></span></label>`).join("") ||
+      <p><b>Suppliers</b></p>${[...new Set(sups.map((c) => c.group).filter(Boolean))].length ? `<div class="chips"><small class="muted">Select a whole group:</small>${[...new Set(sups.map((c) => c.group).filter(Boolean))].sort().map((g) =>
+        `<button type="button" class="pchip" data-grp="${esc(g)}">📁 ${esc(g)}</button>`).join("")}</div>` : ""}${sups.length > 5 ? `<input class="search" id="as_q" placeholder="🔍 Filter (name / material, e.g. gravel)">` : ""}
+      <div class="list" id="as_list">${sups.map((c) => `<label class="check" data-g="${esc(c.group || "")}" data-q="${esc([c.name, c.notes, c.address, c.group].join(" ").toLowerCase())}"><input type="checkbox" value="${c.id}"><span class="grow" style="display:block"><b>${esc(c.name)}</b><br><small class="muted">${esc(KINDS[c.kind] || c.kind)}${c.email ? " • " + esc(c.email) : ""}${/Supplies: /.test(c.notes || "") ? "<br>" + esc((c.notes.match(/Supplies: (.*)/) || [])[1].slice(0, 110)) : ""}</small></span></label>`).join("") ||
         '<small class="muted">No suppliers registered yet. Add them in Companies with Type = Supplier.</small>'}</div>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="as_ok">Create inquiries</button></div>`);
     if ($("#as_q")) $("#as_q").oninput = (e) => { const q = e.target.value.toLowerCase().trim();
       document.querySelectorAll("#as_list [data-q]").forEach((l) => { l.hidden = !!q && !q.split(/\s+/).every((w) => l.dataset.q.includes(w)) && !l.querySelector("input").checked; }); };
+    document.querySelectorAll("#modal-body .pchip[data-grp]").forEach((b) => b.onclick = () => {
+      const on = !b.classList.contains("on"); b.classList.toggle("on", on);
+      document.querySelectorAll("#as_list [data-g]").forEach((l) => { if (l.dataset.g === b.dataset.grp) { l.querySelector("input").checked = on; l.hidden = false; } });
+    });
     $("#as_ok").onclick = () => {
       const ids = [...document.querySelectorAll("#as_list input:checked")].map((x) => +x.value);
       if (!ids.length) return toast("Select at least one supplier", true);
@@ -901,7 +906,9 @@ Tel: ${esc(st.phone)}</textarea></label>
       <div class="row end"><button class="btn text" onclick="closeModal()">Close</button></div>`);
   };
 
-  const listSearch = { supply: "", contracting: "", companies: "" };
+  const listSearch = { supply: "", contracting: "", companies: "", group: "" };
+  const groupsOf = () => [...new Set(DB.companies.map((c) => (c.group || "").trim()).filter(Boolean))].sort();
+  const groupList = () => `<datalist id="grouplist">${groupsOf().map((g) => `<option value="${esc(g)}">`).join("")}</datalist>`;
   function deptScreen(dept, type) {
     type = type || sessionStorage.getItem("jsi_type_" + dept) || "quotation";
     sessionStorage.setItem("jsi_type_" + dept, type);
@@ -1205,7 +1212,7 @@ Tel: ${esc(st.phone)}</textarea></label>
     return `<div class="grid-f">${f("name", "Company name (shown on documents) *")}${f("name_ar", "Arabic name (optional)")}
       <label>Type<select data-c="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === (c.kind || "Client") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       ${f("phone", "Company phone", 'type="tel" dir="ltr"')}${f("email", "Company email", 'type="email" dir="ltr"')}
-      ${f("trn", "TRN (VAT no.)", 'dir="ltr"')}</div>
+      ${f("trn", "TRN (VAT no.)", 'dir="ltr"')}${f("group", "Group (e.g. Dubai Suppliers)", 'list="grouplist"')}${groupList()}</div>
       <h4>Contact persons</h4><div class="contacts">${(contactsOf(c).length ? contactsOf(c) : [{}]).map(contactRow).join("")}</div>
       <div class="wrap"><button type="button" class="btn ghost" onclick="addContactRow(this)">＋ Add contact</button>
         <button type="button" class="btn ghost" onclick="pasteContacts(this)">📋 Paste contacts</button></div>
@@ -1240,18 +1247,22 @@ Tel: ${esc(st.phone)}</textarea></label>
   }
   function companiesScreen() {
     const q = listSearch.companies.toLowerCase();
-    const list = DB.companies.filter((c) => !q || [c.name, c.name_ar, c.contact_person, c.phone, c.email, ...contactsOf(c).flatMap((x) => [x.name, x.email, x.title])].some((x) => (x || "").toLowerCase().includes(q)))
+    const grp = listSearch.group, groups = groupsOf();
+    const list = DB.companies.filter((c) => !grp || (grp === "-" ? !c.group : c.group === grp)).filter((c) => !q || [c.name, c.group, c.name_ar, c.contact_person, c.phone, c.email, ...contactsOf(c).flatMap((x) => [x.name, x.email, x.title])].some((x) => (x || "").toLowerCase().includes(q)))
       .sort((a, b) => a.name.localeCompare(b.name));
     return banner("Company Registry", "Clients • Suppliers • Subcontractors") + `<div class="pad">
       <div class="row"><input class="search grow" placeholder="🔍 Search (name / phone / email)" value="${esc(listSearch.companies)}" oninput="searchCo(this.value)">
         <button class="btn gold" onclick="go('#/company/new')">＋ New company</button>
         <label class="btn ghost">📊 Import Excel list<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="importCompaniesXlsx(this.files[0])"></label>
         <label class="btn ghost">📇 Import contact card<input type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple hidden onchange="importVcf(this.files)"></label></div>
+      ${groups.length ? `<div class="chips"><button class="pchip ${!grp ? "on" : ""}" onclick="coGroup('')">All</button>${groups.map((g) =>
+        `<button class="pchip ${grp === g ? "on" : ""}" onclick="coGroup(this.dataset.g)" data-g="${esc(g)}">📁 ${esc(g)} (${DB.companies.filter((c) => c.group === g).length})</button>`).join("")}
+        <button class="pchip ${grp === "-" ? "on" : ""}" onclick="coGroup('-')">No group</button></div>` : ""}
       <small class="muted">${list.length} companies</small>
       <div class="list grid-docs">${list.map((c) => {
         const n = DB.documents.filter((d) => d.company_id === c.id).length;
         return `<div class="card co" onclick="go('#/company/${c.id}')"><div class="av">${esc(c.name[0].toUpperCase())}</div>
-          <div class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${[KINDS[c.kind] || c.kind, contactsOf(c).map((x) => x.name).join(", ") || c.contact_person, c.phone].filter(Boolean).map(esc).join(" • ")}</small></div>
+          <div class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${[KINDS[c.kind] || c.kind, c.group && "📁 " + c.group, contactsOf(c).map((x) => x.name).join(", ") || c.contact_person, c.phone].filter(Boolean).map(esc).join(" • ")}</small></div>
           <div class="cnt"><b>${n}</b><small>docs</small></div></div>`;
       }).join("") || `<div class="card empty">🏢<br>The company registry is empty<br><small>Register your clients, suppliers and subcontractors</small></div>`}</div></div>`;
   }
@@ -1294,14 +1305,15 @@ Tel: ${esc(st.phone)}</textarea></label>
         <label>Contact person<input data-f="person" value="${esc(x.person)}"></label><label>Phone / WhatsApp<input data-f="phone" dir="ltr" value="${esc(x.phone)}"></label>
         <label>Email<input data-f="email" dir="ltr" value="${esc(x.email)}"></label></div>
         ${DB.companies.find((c) => x.phone && [c.phone, ...contactsOf(c).map((y) => y.phone)].some((p) => digits(p) && digits(p) === digits(x.phone))) ? '<small class="muted">⚠️ A company with this phone number is already registered.</small>' : ""}</div>`).join("")}
+      <label>Group (optional)<input id="v_group" list="grouplist" placeholder="e.g. Dubai Suppliers"></label>${groupList()}
       <label>Type<select id="v_kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === "Supplier" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="v_ok">💾 Save</button></div>`);
     $("#v_ok").onclick = () => {
-      const kind = $("#v_kind").value, made = [];
+      const kind = $("#v_kind").value, group = $("#v_group").value.trim(), made = [];
       for (const box of document.querySelectorAll("#modal-body [data-v]")) {
         const x = {}; box.querySelectorAll("[data-f]").forEach((el) => (x[el.dataset.f] = el.value.trim()));
         if (!x.name) return toast("Company name is required", true);
-        const c = { id: newId(), name: x.name, name_ar: x.name_ar, kind, phone: x.phone, email: x.email, address: list[+box.dataset.v].address, trn: "", notes: "",
+        const c = { id: newId(), name: x.name, name_ar: x.name_ar, kind, group, phone: x.phone, email: x.email, address: list[+box.dataset.v].address, trn: "", notes: "",
           contact_person: x.person, contacts: x.person ? [{ name: x.person, title: list[+box.dataset.v].title || "", email: x.email, phone: x.phone }] : [] };
         DB.companies.push(c); made.push(c);
       }
@@ -1347,25 +1359,29 @@ Tel: ${esc(st.phone)}</textarea></label>
     modal(`<h3>📊 Import ${list.length} companies</h3>
       <div class="list">${list.map((x) => `<div class="item"><div class="grow"><b>${esc(x.name)}</b>${known(x) ? ' <small class="muted">(already registered – empty fields will be filled)</small>' : ""}<br>
         <small class="muted">${esc([x.phone, x.email, x.address].filter(Boolean).join(" • "))}</small></div></div>`).join("")}</div>
+      <label>Group<input id="xi_group" list="grouplist" value="${esc(/dubai/i.test(file.name) && /suppl/i.test(file.name) ? "Dubai Suppliers" : "")}" placeholder="e.g. Dubai Suppliers"></label>${groupList()}
       <label>Type<select id="xi_kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === "Supplier" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn navy" id="xi_ok">Import</button></div>`);
     $("#xi_ok").onclick = () => {
-      const kind = $("#xi_kind").value; let added = 0, updated = 0;
+      const kind = $("#xi_kind").value, group = $("#xi_group").value.trim(); let added = 0, updated = 0;
       for (const x of list) {
         const k = KINDS[x.kind] ? x.kind : kind, old = known(x);
         const contacts = x.person ? [{ name: x.person, title: "", email: x.email, phone: x.phone }] : [];
         if (old) {
           for (const f of ["phone", "email", "address", "trn", "notes"]) if (!old[f] && x[f]) old[f] = x[f];
           if (contacts.length) old.contacts = mergeContacts(contactsOf(old).map((y) => ({ ...y })), contacts);
+          if (group) old.group = group;
           updated++;
         } else {
-          DB.companies.push({ id: newId(), name: x.name, name_ar: "", kind: k, contact_person: x.person, phone: x.phone, email: x.email, address: x.address, trn: x.trn, notes: x.notes, contacts });
+          DB.companies.push({ id: newId(), name: x.name, name_ar: "", kind: k, contact_person: x.person, phone: x.phone, email: x.email, address: x.address, trn: x.trn, notes: x.notes, contacts, group });
           added++;
         }
       }
-      save(); closeModal(); render(); toast(`${added} added${updated ? `, ${updated} updated` : ""} ✓`);
+      if (group) listSearch.group = group;
+      save(); closeModal(); render(); toast(`${added} added${updated ? `, ${updated} updated` : ""}${group ? " in " + group : ""} ✓`);
     };
   };
+  window.coGroup = (g) => { listSearch.group = g; render(); };
   window.searchCo = (v) => { listSearch.companies = v; render._keep = true; render(); render._keep = false; const i = document.querySelector(".search"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } };
   function companyScreen(id) {
     const c = id === "new" ? {} : company(id); if (!c) return notFound();
