@@ -5,7 +5,7 @@
   const KEY = "jsi_manager_data_v1";
   const DEPT_AR = { supply: "Supply", contracting: "Contracting" };
   const DEPT_CODE = { supply: "S", contracting: "C" };
-  const APP_VERSION = "1.9.9"; // keep in step with VERSION in sw.js
+  const APP_VERSION = "1.10.0"; // keep in step with VERSION in sw.js
   const TYPES = ["inquiry", "estimation", "quotation", "proforma", "invoice"];
   const TYPE_AR = { inquiry: "Inquiry", estimation: "Estimation", quotation: "Quotation", proforma: "Proforma", invoice: "Invoice" };
   const TYPE_PL = { inquiry: "Inquiries", estimation: "Estimations", quotation: "Quotations", proforma: "Proforma Invoices", invoice: "Invoices" };
@@ -801,6 +801,77 @@
     return '<base target="_blank"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;word-wrap:break-word}img{max-width:100%;height:auto}</style>' +
       String(html).replace(/<script[\s\S]*?<\/script>/gi, "").replace(/cid:jsilogo/g, logo).replace(/<img[^>]*src=["']?cid:[^>]*>/gi, "");
   }
+  // an email about one of our supplier RFQs (its number in the subject)
+  function rfqOfSubject(sub) {
+    const t = String(sub || "");
+    return DB.documents.find((d) => d.doc_type === "inquiry" && inqDir(d) === "out" && d.number && t.includes(d.number));
+  }
+  // read rate / quantity / quote no. from the supplier's email text
+  function parseOffer(text) {
+    const t = String(text || "").replace(/\u00a0/g, " "), n = (x) => +String(x).replace(/,/g, "");
+    let rate = 0, qty = 0, ref = "";
+    const r1 = t.match(/(?:unit\s*)?(?:rate|price)\s*[:\-]?\s*(?:AED|Dhs?|د\.?إ)?\s*([\d,]+(?:\.\d+)?)/i) || t.match(/(?:AED|Dhs?)\s*([\d,]+(?:\.\d+)?)\s*(?:\/|per)\s*\w/i);
+    if (r1) rate = n(r1[1]);
+    const ql = (t.match(/quantity[^\n]*/i) || [""])[0], qs = [...ql.matchAll(/([\d,]+(?:\.\d+)?)\s*(?:m3|m³|cbm|ton|tons|mt|nos|pcs|m2|m²|lm|bags?|loads?)(?!\w)/gi)];
+    if (qs.length) qty = n(qs[qs.length - 1][1]);
+    const rf = t.match(/quotation\s*(?:no\.?|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,})/i); if (rf && !/^JSI/i.test(rf[1])) ref = rf[1];
+    return { rate, qty, ref };
+  }
+  window.offerToQuote = async (rfqId, mailId) => {
+    const rfq = getDoc(rfqId), sup = company(rfq.company_id) || {}, enq = getDoc(rfq.parent_id), st = DB.settings;
+    let m = mailId ? MSG[mailId] : null;
+    const off = parseOffer(m ? m.body : "");
+    const items = (rfq.items || []).map((it, i) => ({ description: it.description, unit: it.unit, qty: (rfq.items.length === 1 && off.qty) || +it.qty || 0,
+      cost: (rfq.items.length === 1 && off.rate) || +it.rate || +it.material || 0 }));
+    const oh = st.offer_oh != null ? st.offer_oh : 10, pr = st.offer_profit != null ? st.offer_profit : 15;
+    const clients = DB.companies.filter((c) => /Client/.test(c.kind || "Client")).sort((a, b) => a.name.localeCompare(b.name));
+    modal(`<h3>💰 Supplier offer → client quotation</h3>
+      <small class="muted">Offer from <b>${esc(sup.name || "supplier")}</b> for ${ltr(rfq.number)}${off.ref ? " • their quotation " + esc(off.ref) : ""}. Enter the supplier's cost; the client price = cost + overhead + profit. The supplier's name and cost never appear on the client's quotation.</small>
+      <label>Client enquiry<select id="oq_enq"><option value="">— none —</option>${DB.documents.filter((d) => d.doc_type === "inquiry" && inqDir(d) === "in").sort((a, b) => b.id - a.id).map((d) =>
+        `<option value="${d.id}" ${enq && enq.id === d.id ? "selected" : ""}>${esc(d.number)} – ${esc((company(d.company_id) || {}).name || "no client")}${d.project ? " – " + esc(d.project) : ""}</option>`).join("")}</select></label>
+      <label>Client<select id="oq_cli"><option value="">— choose —</option>${clients.map((c) => `<option value="${c.id}" ${enq && enq.company_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      <div class="ptable-wrap" style="max-height:none"><table class="ptable"><thead><tr><th>Item</th><th>Qty</th><th>Supplier cost / unit</th><th>Client price / unit</th></tr></thead><tbody>
+        ${items.map((it, i) => `<tr><td class="c-i">${esc(it.description)}<small>${esc(it.unit || "")}</small></td><td><input class="oq_q" data-i="${i}" type="number" step="any" value="${it.qty}" style="width:80px"></td>
+          <td><input class="oq_c" data-i="${i}" type="number" step="any" value="${it.cost || ""}" style="width:100px"></td><td class="c-p" id="oq_s${i}"></td></tr>`).join("")}</tbody></table></div>
+      <div class="row"><label class="grow">Overhead %<input id="oq_oh" type="number" step="any" value="${oh}"></label><label class="grow">Profit %<input id="oq_pr" type="number" step="any" value="${pr}"></label></div>
+      <div class="card" id="oq_tot"></div>
+      <div class="row end"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn gold" id="oq_go">✅ Create quotation</button></div>`);
+    const calc = () => {
+      const f = (1 + (+$("#oq_oh").value || 0) / 100) * (1 + (+$("#oq_pr").value || 0) / 100);
+      let cost = 0, sell = 0;
+      items.forEach((it, i) => {
+        it.qty = +document.querySelector(`.oq_q[data-i="${i}"]`).value || 0; it.cost = +document.querySelector(`.oq_c[data-i="${i}"]`).value || 0;
+        it.sell = Math.round(it.cost * f * 100) / 100; $("#oq_s" + i).textContent = money(it.sell);
+        cost += it.qty * it.cost; sell += it.qty * it.sell;
+      });
+      $("#oq_tot").innerHTML = `<div class="kv"><span>Supplier cost</span><b>${ltr("AED " + money(cost))}</b></div><div class="kv"><span>Client price (excl. VAT)</span><b>${ltr("AED " + money(sell))}</b></div><div class="kv"><span>Your margin</span><b>${ltr("AED " + money(sell - cost))}${sell ? ` (${(100 * (sell - cost) / sell).toFixed(1)}%)` : ""}</b></div>`;
+    };
+    document.querySelectorAll("#modal-body input").forEach((x) => x.oninput = calc); calc();
+    $("#oq_enq").onchange = () => { const e = getDoc(+$("#oq_enq").value); if (e && e.company_id) $("#oq_cli").value = e.company_id; };
+    $("#oq_go").onclick = () => {
+      calc();
+      const e = getDoc(+$("#oq_enq").value), cli = +$("#oq_cli").value || null, ohv = +$("#oq_oh").value || 0, prv = +$("#oq_pr").value || 0;
+      if (!items.some((it) => it.cost > 0)) return toast("Enter the supplier's cost", true);
+      st.offer_oh = ohv; st.offer_profit = prv;
+      const src = e || rfq, dept = rfq.dept;
+      // 1) estimation keeps the cost build-up (supplier, cost, overhead, profit) for our records
+      const est = { id: newId(), dept, doc_type: "estimation", number: nextNumber(dept, "estimation"), date: today(), company_id: cli, attention: e ? e.attention : "",
+        project: e ? e.project : rfq.project, subject: (e && e.subject) || rfq.subject, reference: e ? e.number : rfq.number, status: "Quoted", discount: 0,
+        vat_rate: num(st.vat_rate) || 5, overhead_pct: ohv, profit_pct: prv, paid_amount: 0, parent_id: e ? e.id : null, attachments: [],
+        notes: `Cost from ${sup.name || "supplier"}${off.ref ? " quotation " + off.ref : ""} (RFQ ${rfq.number}).`,
+        items: items.map((it) => ({ description: it.description, unit: it.unit, qty: it.qty, material: it.cost, labour: 0, rate: 0 })) };
+      DB.documents.push(est);
+      // 2) client quotation from it, linked to the client enquiry and replying in its email thread
+      const qid = convert(est.id, "quotation"), q = getDoc(qid);
+      q.parent_id = e ? e.id : est.id; q.reference = e ? (e.reference || e.number) : ""; q.notes = "";
+      q.items.forEach((it, i) => { it.rate = items[i].sell; delete it.material; delete it.labour; });
+      if (e && e.mail) q.mail = Object.assign({}, e.mail);
+      if (e && e.delivery_to && !/deliver/i.test(q.terms || "")) q.terms = (q.terms || "") + `\nPrices include delivery to ${e.delivery_to}.`;
+      rfq.status = "Replied"; rfq.supplier_quote = { ref: off.ref, total: items.reduce((s, it) => s + it.qty * it.cost, 0), date: today() };
+      if (e && e.status === "Draft") e.status = "Replied";
+      applyCashRule(q); save(); closeModal(); toast(`Quotation ${q.number} created – check it and tap Save & Email`); go("#/edit/" + q.id);
+    };
+  };
   function mailScreen(id) {
     const m = MSG[id];
     if (!m) {
@@ -821,6 +892,7 @@
       <div class="actions">
         <button class="btn navy" onclick="replyModal('${id}')">↩️ Reply with attachment (quotation / invoice / any document)</button>
         <button class="btn ghost" onclick="docFromMail('${id}')">📝 Create document from this email</button>
+        ${rfqOfSubject(m.subject) ? `<button class="btn gold" onclick="offerToQuote(${rfqOfSubject(m.subject).id},'${id}')">💰 Supplier offer → client quotation (add overhead & profit)</button>` : ""}
         <button class="btn ghost" onclick="askSuppliers(null,'${id}')">📨 Send this inquiry to suppliers</button></div>
       ${linked.length ? `<h3>Documents linked to this email</h3><div class="list">${linked.map((d) => docCard(d, true)).join("")}</div>` : ""}</div>`;
   }
@@ -1144,6 +1216,7 @@ Tel: ${esc(st.phone)}</textarea></label>
         <button class="btn ghost" onclick="go('#/edit/${d.id}')">✏️ Edit</button>
         <label class="btn ghost">📎 Add photos / files${(d.attachments || []).length ? ` (${d.attachments.length})` : ""}<input type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.dwg,.zip" hidden onchange="addAttachments(${d.id}, this.files)"></label>
         ${targets.map((nt) => `<button class="btn ghost" onclick="convertDoc(${d.id},'${nt}')">🔁 Convert to ${TYPE_AR[nt]}</button>`).join("")}
+        ${isOut ? `<button class="btn gold" onclick="offerToQuote(${d.id})">💰 Supplier offer → client quotation</button>` : ""}
         ${["inquiry", "estimation", "quotation"].includes(t) && (d.items || []).length ? `<button class="btn ghost" onclick="askSuppliers(${d.id})">📨 ${isOut ? "Send this RFQ to other suppliers" : "Send RFQ to suppliers"}</button>` : ""}
       </div>
       <div class="row"><label class="grow">Status <select onchange="setStatus(${d.id},this.value)">${STATUSES[t].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${STATUS_AR[s]}</option>`).join("")}</select></label>
